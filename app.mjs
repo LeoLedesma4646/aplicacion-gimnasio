@@ -222,6 +222,40 @@ function editRoutine(existing, session) {
     ${exerciseChoices(entries.map(entry => entry.exerciseId))}<div class="dialog-actions">${submitButton('Guardar rutina')}</div>`, 'routine', attrs);
 }
 
+function importRoutines() {
+  if (!user || store.status().tone !== 'ok') {
+    notice('Entra con Google y espera a que tu cuenta se sincronice para importar tus rutinas.');
+    return;
+  }
+  openDialog('Importar rutinas a mi cuenta', `<label class="field">Datos de rutinas en JSON<textarea name="payload" aria-label="Datos de rutinas en JSON" class="share-text" required></textarea></label><div class="dialog-actions">${submitButton('Guardar en mi cuenta')}</div>`, 'import-routines');
+}
+
+function prepareRoutineImport(input, model) {
+  let payload;
+  try { payload = JSON.parse(input); }
+  catch { throw Error('El texto debe ser JSON válido.'); }
+  if (!Array.isArray(payload?.routines) || !payload.routines.length || payload.routines.length > 10 || payload.goal && !Object.hasOwn(GOALS, payload.goal)) {
+    throw Error('Incluye de una a diez rutinas y, si lo deseas, un objetivo válido.');
+  }
+  const titles = new Set(model.routines.map(item => item.data.title.toLowerCase()));
+  return payload.routines.map(routine => {
+    const title = typeof routine?.title === 'string' ? routine.title.trim() : '';
+    if (!title || title.length > 100 || titles.has(title.toLowerCase()) || !Array.isArray(routine.entries) || !routine.entries.length || routine.entries.length > 30) {
+      throw Error('Cada rutina necesita un nombre nuevo y al menos un ejercicio.');
+    }
+    titles.add(title.toLowerCase());
+    const entries = routine.entries.map(exercise => {
+      const { id, sets, min, max, note } = exercise ?? {};
+      if (typeof id !== 'string' || !Object.hasOwn(EXERCISES, id) || !Number.isInteger(sets) || sets < 1 || sets > 12 || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min || max > 50 || note != null && (typeof note !== 'string' || note.length > 250)) {
+        throw Error(`Revisa el ejercicio ${id ?? ''} y sus series y repeticiones.`);
+      }
+      const target = { sets, min, max, step: EXERCISES[id].step, ...(note ? { note } : {}) };
+      return entryFor(id, model.profile, target);
+    });
+    return { id: uid(), type: 'routine', data: { title, entries } };
+  }).concat(payload.goal ? [{ id: 'profile', type: 'profile', data: { ...model.profile, goal: payload.goal } }] : []);
+}
+
 function editSet(record) {
   const { units } = context().model.profile;
   const data = record.data;
@@ -410,6 +444,7 @@ const actions = {
     notice('Serie quitada.');
   },
   'routine-new'() { editRoutine(); },
+  'routine-import': importRoutines,
   'routine-edit'({ id }) { const item = store.records[id]; if (item) editRoutine(item); },
   'routine-save'({ id }) { const session = store.records[id]; if (session) editRoutine(null, session); },
   'routine-start'({ id }) { const item = store.records[id]; if (item) start(item.data.title, item.data.entries); },
@@ -461,6 +496,11 @@ function submitDialog(form, values, view) {
   const { model, today, session, plan, stats } = view;
   const formType = form.dataset.form;
   const record = store.records[form.dataset.id];
+  if (formType === 'import-routines') {
+    if (!user || store.status().tone !== 'ok') return 'Tu cuenta debe estar sincronizada.';
+    try { store.save(prepareRoutineImport(values.get('payload'), model)); }
+    catch (error) { return error.message; }
+  }
   if (formType === 'preferences') return savePreferences(values, view);
   if (formType === 'intro') {
     const days = values.getAll('days').map(Number);
@@ -495,7 +535,7 @@ function submitDialog(form, values, view) {
     const max = Number(values.get('max'));
     if (max < min) return 'El máximo debe ser igual o mayor al mínimo.';
     const target = { min, max, step: kg(Number(values.get('step')), model.profile.units), sets: Number(values.get('sets')) };
-    saveSession(session, { entries: session.data.entries.map(entry => entry.id === form.dataset.id ? { ...entry, target } : entry) });
+    saveSession(session, { entries: session.data.entries.map(entry => entry.id === form.dataset.id ? { ...entry, target: { ...entry.target, ...target } } : entry) });
   }
   if (formType === 'routine' || formType === 'plan') {
     const exerciseIds = values.getAll('exercises');

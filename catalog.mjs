@@ -67,9 +67,32 @@ const entries = [
   ['wood-chop', 'Rotación de tronco en polea', 'cable', 'core', ['obliques'], ['abs'], 2.5],
 ];
 
+const routineVariants = [
+  ['leg-press-45', 'Prensa inclinada a 45°', 'machine', 'squat', ['quads', 'glutes'], ['adductors'], 5],
+  ['chest-supported-row', 'Remo con apoyo de pecho', 'dumbbell', 'pull', ['back'], ['traps', 'biceps'], 1],
+  ['pec-deck', 'Aperturas en pec deck', 'machine', 'accessory', ['chest'], [], 2.5],
+  ['overhead-cable-triceps', 'Extensión de tríceps sobre la cabeza en polea', 'cable', 'accessory', ['triceps'], [], 2.5],
+  ['knee-raise', 'Elevación de rodillas', 'body', 'core', ['abs'], [], 0],
+  ['reverse-pec-deck', 'Pec deck inverso', 'machine', 'pull', ['shoulders'], ['back', 'traps'], 2.5],
+  ['preacher-curl', 'Curl predicador', 'dumbbell', 'accessory', ['biceps'], ['forearms'], 1],
+  ['seated-leg-curl', 'Curl femoral sentado', 'machine', 'hinge', ['hamstrings'], [], 2.5],
+  ['straight-knee-calf', 'Elevación de talones con rodillas extendidas', 'machine', 'accessory', ['calves'], [], 5],
+  ['seated-calf', 'Elevación de talones sentado', 'machine', 'accessory', ['calves'], [], 5],
+  ['low-incline-machine', 'Press de pecho en máquina con inclinación baja', 'machine', 'push', ['chest'], ['shoulders', 'triceps'], 2.5],
+  ['low-step-up', 'Subida a cajón bajo con apoyo', 'body', 'squat', ['quads', 'glutes'], ['adductors', 'calves'], 0],
+  ['hammer-curl', 'Curl martillo con mancuernas', 'dumbbell', 'accessory', ['biceps'], ['forearms'], 1],
+  ['single-cable-lateral', 'Elevación lateral unilateral en polea', 'cable', 'accessory', ['shoulders'], ['traps'], 1.25],
+  ['rope-pushdown', 'Extensión de tríceps con cuerda', 'cable', 'accessory', ['triceps'], [], 2.5],
+  ['pallof-press', 'Press Pallof', 'cable', 'core', ['obliques'], ['abs'], 2.5],
+];
+
 export const EXERCISES = Object.fromEntries(entries.map(([id, name, equipment, pattern, primary, secondary, step]) => [
   id, { id, name, equipment, pattern, primary, secondary, step },
 ]));
+
+for (const [id, name, equipment, pattern, primary, secondary, step] of routineVariants) {
+  EXERCISES[id] = { id, name, equipment, pattern, primary, secondary, step, manualOnly: true };
+}
 
 export const CARDIO = { run: 'Corrida', bike: 'Bicicleta', walk: 'Caminata', tennis: 'Tenis', swim: 'Natación', other: 'Otro deporte' };
 

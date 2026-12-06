@@ -112,7 +112,7 @@ export function mapPanel({ model, plan, today, planDate, map }) {
 
 function routineList(model) {
   return model.routines.length ? `<ul class="routine-list simple-list">${model.routines.map(routine => `<li class="row">
-    <div><h3>${safe(routine.data.title)}</h3><p class="small muted">${count(routine.data.entries.length, 'ejercicio')}</p></div>
+    <div><h3>${safe(routine.data.title)}</h3><details class="small muted"><summary>${count(routine.data.entries.length, 'ejercicio')}</summary><ol>${routine.data.entries.map(entry => `<li>${safe(EXERCISES[entry.exerciseId]?.name ?? entry.exerciseId)}${entry.target ? ` · ${entry.target.sets} × ${entry.target.min}–${entry.target.max}` : ''}${entry.target?.note ? `<br>${safe(entry.target.note)}` : ''}</li>`).join('')}</ol></details></div>
     <div class="actions">${button('Usar', 'routine-start', { variant: 'soft', attrs: `data-id="${routine.id}"` })}${button('Editar rutina', 'routine-edit', { variant: 'outline', symbol: 'pencil', iconOnly: true, attrs: `data-id="${routine.id}"` })}</div>
     </li>`).join('')}</ul>` : '<p class="empty">Guarda una sesión como rutina para repetirla con sus ejercicios y rangos.</p>';
 }
@@ -139,7 +139,7 @@ export function todayPage(context) {
     ${mapPanel(context)}
     <section class="panel"><div class="panel-head"><div><h2>Recuperación</h2><p class="small muted">${recovery.light ? 'Para hoy, Serie sugiere una sesión más ligera.' : recovery.checked ? 'Estado de hoy registrado.' : 'Registra cómo dormiste, comiste y cómo te sientes.'}</p></div>${button(recovery.checked ? 'Editar' : 'Registrar', 'recovery', { variant: 'soft' })}</div>
     ${recovery.factors.length ? `<p class="small muted">${safe(recovery.factors.join(' · '))}</p>` : ''}</section>
-    <section class="panel"><div class="panel-head"><h2>Mis rutinas</h2>${button('Nueva rutina', 'routine-new', { variant: 'subtle', symbol: 'plus' })}</div>${routineList(model)}</section></div>`;
+    <section class="panel"><div class="panel-head"><h2>Mis rutinas</h2><div class="actions">${button('Importar rutinas', 'routine-import', { variant: 'subtle' })}${button('Nueva rutina', 'routine-new', { variant: 'subtle', symbol: 'plus' })}</div></div>${routineList(model)}</section></div>`;
 }
 
 const distance = value => new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 }).format(value);
@@ -217,6 +217,7 @@ function exerciseCard(context, entry, index, sets) {
   return `<article class="exercise"><div class="row"><button type="button" class="exercise-title" data-action="entry-toggle" data-id="${entry.id}" aria-expanded="${open}">${icon('dumbbell')}<span class="exercise-name">${safe(exercise.name)}</span><span class="count">${count(sets.length, 'serie')}</span>${icon(open ? 'up' : 'down')}</button><div class="step-controls">
     ${button('Subir ejercicio', 'entry-move', { variant: 'outline', symbol: 'up', iconOnly: true, disabled: index === 0, attrs: `data-id="${entry.id}" data-direction="-1"` })}${button('Bajar ejercicio', 'entry-move', { variant: 'outline', symbol: 'down', iconOnly: true, disabled: index === session.data.entries.length - 1, attrs: `data-id="${entry.id}" data-direction="1"` })}</div></div>
     ${open ? `<div class="exercise-body"><div class="entry-meta"><span>${safe(previousLine)} · ${exercise.equipment === 'dumbbell' ? 'peso por mancuerna' : exercise.equipment === 'body' ? 'carga añadida' : EQUIPMENT[exercise.equipment]}</span>${button('Editar objetivo', 'target-edit', { variant: 'subtle', attrs: `data-id="${entry.id}"` })}</div>
+    ${target.note ? `<p class="small muted">${safe(target.note)}</p>` : ''}
     <div class="suggestion"><div class="row"><strong>${safe(suggestion.label)}</strong>${suggestion.weight !== null && suggestion.kind !== 'hold' ? button('Usar sugerencia', 'apply-target', { variant: 'soft', attrs: `data-id="${entry.id}"` }) : ''}</div><p>${safe(suggestion.reason)}</p></div>
     <form class="set-form" data-form="set" data-entry="${entry.id}"><label class="field">Peso (${units})<input name="weight" type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" value="${safe(draft.weight)}" required></label>
     <label class="field">Reps<input name="reps" type="number" inputmode="numeric" min="1" max="500" value="${safe(draft.reps)}" required></label><label class="field">Serie<select name="warmup">${option('work', 'Trabajo', draft.warmup)}${option('warmup', 'Calentamiento', draft.warmup)}</select></label>

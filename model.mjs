@@ -194,7 +194,7 @@ export function muscleWork(model, start, end = start) {
 function plannedExercises(profile, weeklyWork, recentWork, light) {
   const goal = GOALS[profile.goal];
   const limit = Math.max(2, Math.min(light ? 3 : 5, Math.floor(profile.minutes / (goal.sets === 2 ? 9 : 11))));
-  const remaining = Object.values(EXERCISES).filter(exercise => profile.equipment.includes(exercise.equipment));
+  const remaining = Object.values(EXERCISES).filter(exercise => !exercise.manualOnly && profile.equipment.includes(exercise.equipment));
   const selected = [];
   const work = { ...weeklyWork };
   function score(exercise) {
