@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f6fa">
+  <meta name="description" content="Registra tus series, sigue tu plan y mira qué músculos trabajaste.">
+  <title>Serie · Tu entrenamiento</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Saltar al contenido</a>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Navegación principal">
+      <a class="brand" href="#hoy" aria-label="Serie, ir a Hoy"><img src="./icon.svg" alt="" width="34" height="34"><span>serie<span>.</span></span></a>
+      <nav id="desktop-nav"></nav>
+      <div class="sidebar-account" id="sidebar-account"></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <a class="brand mobile-brand" href="#hoy" aria-label="Serie, ir a Hoy"><img src="./icon.svg" alt="" width="32" height="32"><span>serie<span>.</span></span></a>
+        <div id="breadcrumb" class="breadcrumb"></div>
+        <div class="top-actions" id="top-actions"></div>
+      </header>
+      <main id="main" tabindex="-1"></main>
+    </div>
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Navegación principal"></nav>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript>Activa JavaScript para usar Serie.</noscript>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

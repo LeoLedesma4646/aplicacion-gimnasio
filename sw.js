@@ -1,0 +1,55 @@
+const CACHE = 'serie-app-v2';
+const base = self.registration.scope;
+const files = [
+  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs',
+  'icon.svg', 'manifest.webmanifest', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
+  'assets/body-front.webp', 'assets/body-back.webp', 'assets/plex-regular.woff2', 'assets/plex-semibold.woff2',
+];
+const sdk = ['app', 'auth', 'firestore'].map(name => `https://www.gstatic.com/firebasejs/13.4.0/firebase-${name}.js`);
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(files.map(file => new URL(file, base)));
+    await self.skipWaiting();
+  })());
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.allSettled(sdk.map(url => cache.add(new Request(url, { mode: 'cors' }))));
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) {
+      if (name.startsWith('serie-app-') && name !== CACHE) await caches.delete(name);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const isSdk = request.url.startsWith('https://www.gstatic.com/firebasejs/13.4.0/');
+  if (!request.url.startsWith(base) && !isSdk) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    if (isSdk) {
+      const saved = await cache.match(request);
+      if (saved) return saved;
+    }
+    try {
+      const response = await fetch(request);
+      if (response.ok && (isSdk || request.mode === 'navigate' || files.some(file => request.url === new URL(file, base).href))) {
+        await cache.put(request, response.clone());
+      }
+      return response;
+    } catch {
+      const saved = await cache.match(request);
+      if (saved) return saved;
+      if (request.mode === 'navigate') return cache.match(new URL('index.html', base));
+      return Response.error();
+    }
+  })());
+});
