@@ -71,6 +71,6 @@ export const EXERCISES = Object.fromEntries(entries.map(([id, name, equipment, p
   id, { id, name, equipment, pattern, primary, secondary, step },
 ]));
 
-export const CARDIO = { run: 'Carrera suave', bike: 'Bicicleta', walk: 'Caminata activa', other: 'Otro cardio' };
+export const CARDIO = { run: 'Corrida', bike: 'Bicicleta', walk: 'Caminata', tennis: 'Tenis', swim: 'Natación', other: 'Otro deporte' };
 
 export const ATHLETIC = { strength: 'Fuerza', power: 'Potencia', conditioning: 'Acondicionamiento' };

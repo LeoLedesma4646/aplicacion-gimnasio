@@ -63,7 +63,7 @@ main:focus { outline: none; }
 .heading p { color: var(--muted); margin-top: 9px; line-height: 1.5; }
 .heading strong { font-variant-numeric: tabular-nums; }
 .dashboard { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(310px, 1fr); gap: 21px; align-items: start; }
-.today-grid .map-panel { grid-column: 2; grid-row: 1 / span 3; }
+.today-grid .map-panel { grid-column: 2; grid-row: 1 / span 4; }
 .column { display: grid; gap: 19px; min-width: 0; }
 .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 11px; padding: 21px; min-width: 0; }
 .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 16px; }
@@ -75,6 +75,7 @@ main:focus { outline: none; }
 .hero h2 { font-size: clamp(1.55rem, 3.1vw, 2.52rem); letter-spacing: -.031em; }
 .hero p { margin-top: 8px; max-width: 31rem; color: #35586f; font-size: .94rem; line-height: 1.45; }
 .hero-actions, .actions, .map-controls, .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.section-actions { margin-top: 12px; }
 .btn { min-height: 43px; padding: 10px 15px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 690; font-size: .9rem; line-height: 1.25; text-align: center; }
 .btn:hover { background: #125676; }
 .btn.light { background: var(--accent); color: #fff; }
@@ -196,6 +197,7 @@ legend { padding: 0 4px; color: var(--muted); font-size: .84rem; font-weight: 65
 .catalog .checkbox { display: flex; margin: 5px 0; }
 .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .form-error { color: #a83248; font-size: .87rem; line-height: 1.4; }
+.share-text { width: 100%; min-height: 145px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: inherit; resize: vertical; }
 .method { margin: 0; padding-inline-start: 22px; display: grid; gap: 13px; line-height: 1.55; }
 .source-links { display: flex; flex-wrap: wrap; gap: 7px 15px; color: var(--accent); }
 .source-links a { text-decoration: underline; text-underline-offset: 2px; }

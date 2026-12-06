@@ -2,7 +2,7 @@ import { ATHLETIC, CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalo
 
 export const DEFAULT_PROFILE = {
   goal: 'muscle', days: [0, 2, 4], minutes: 55, units: 'kg', adapt: true,
-  equipment: Object.keys(EQUIPMENT), priorities: [], cardio: 'run', athletic: 'strength', overrides: null,
+  equipment: Object.keys(EQUIPMENT), priorities: [], cardio: 'run', athletic: 'strength', overrides: null, onboarding: null,
 };
 
 export const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -44,6 +44,7 @@ export function readModel(records) {
     series: list.filter(record => record.type === 'set').sort((a, b) => a.data.at - b.data.at),
     routines: list.filter(record => record.type === 'routine').sort((a, b) => b.updatedAt - a.updatedAt),
     overrides: Object.fromEntries(list.filter(record => record.type === 'plan').map(record => [record.data.date, record.data])),
+    recovery: Object.fromEntries(list.filter(record => record.type === 'recovery').map(record => [record.data.date, record.data])),
   };
 }
 
@@ -59,19 +60,75 @@ export function attendance(model) {
   )).map(({ data }) => data.date));
 }
 
+function recentMedian(items, start, oldest, amount) {
+  const completeWeeks = Array.from({ length: 4 }, (_, index) => addDays(start, -7 * (index + 1)))
+    .filter(week => oldest && week >= monday(oldest));
+  const counts = completeWeeks.map(week => items.filter(item => item.date >= week && item.date < addDays(week, 7))
+    .reduce((sum, item) => sum + amount(item), 0))
+    .sort((a, b) => a - b);
+  if (counts.length < 2) return null;
+  const midpoint = Math.floor(counts.length / 2);
+  return counts.length % 2 ? counts[midpoint] : (counts[midpoint - 1] + counts[midpoint]) / 2;
+}
+
 export function weeklyStats(model, today) {
   const visited = attendance(model);
   const start = monday(today);
   const current = [...visited].filter(date => date >= start && date < addDays(start, 7));
-  const oldest = [...visited].sort()[0];
-  const completeWeeks = Array.from({ length: 4 }, (_, index) => addDays(start, -7 * (index + 1)))
-    .filter(week => oldest && week >= monday(oldest));
-  const counts = completeWeeks.map(week => [...visited].filter(date => date >= week && date < addDays(week, 7)).length)
-    .sort((a, b) => a - b);
-  const midpoint = Math.floor(counts.length / 2);
-  const median = counts.length % 2 ? counts[midpoint] : (counts[midpoint - 1] + counts[midpoint]) / 2;
-  const habitual = counts.length >= 2 ? Math.round(median) : null;
+  const days = [...visited].sort();
+  const avg = recentMedian(days.map(date => ({ date })), start, days[0], () => 1);
+  const habitual = avg === null ? null : Math.round(avg);
   return { visited, current, habitual, desired: model.profile.days.length };
+}
+
+export function exertionLoad(activity) {
+  return activity.effort > 0 && activity.minutes > 0 ? activity.minutes * activity.effort : null;
+}
+
+function completedActivities(model) {
+  const gymWithSets = new Set(model.series.map(record => record.data.sessionId));
+  return model.sessions.filter(({ id, data }) => data.endedAt && data.minutes > 0
+    && (data.kind === 'cardio' || gymWithSets.has(id))).map(({ data }) => data);
+}
+
+export function activityStats(model, today) {
+  const currentWeek = monday(today);
+  const completed = completedActivities(model);
+  const runs = completed.filter(item => item.kind === 'cardio' && item.mode === 'run');
+  const firstRun = runs.map(item => item.date).sort()[0];
+  const habitualRuns = recentMedian(runs, currentWeek, firstRun, () => 1);
+  const knownDistance = runs.filter(item => item.distance > 0);
+  const habitualKm = recentMedian(knownDistance, currentWeek, knownDistance.map(item => item.date).sort()[0], item => item.distance);
+  const week = completed.filter(item => item.date >= currentWeek && item.date <= today);
+  const runsThisWeek = week.filter(item => item.mode === 'run');
+  const measured = week.filter(item => exertionLoad(item) !== null);
+  return {
+    runs: runsThisWeek.length,
+    km: runsThisWeek.reduce((sum, item) => sum + (item.distance || 0), 0),
+    sports: week.filter(item => item.kind === 'cardio' && !['run', 'walk'].includes(item.mode)).length,
+    minutes: week.reduce((sum, item) => sum + item.minutes, 0),
+    points: measured.reduce((sum, item) => sum + exertionLoad(item), 0),
+    effortCount: measured.length,
+    habitualRuns: habitualRuns === null ? null : Math.round(habitualRuns),
+    habitualKm,
+    expectedRuns: habitualRuns === null ? model.profile.onboarding?.runs ?? null : Math.round(habitualRuns),
+    expectedKm: habitualKm ?? (model.profile.onboarding?.runs ?? 0) * (model.profile.onboarding?.runKm ?? 0),
+  };
+}
+
+export function readiness(model, date) {
+  const check = model.recovery?.[date];
+  const hardSessions = completedActivities(model).filter(data => data.date >= addDays(date, -1)
+    && data.date <= date && data.effort >= 8 && data.minutes >= 25).length;
+  const factors = [
+    check?.sleep === 'below' ? 'Dormiste menos de lo habitual' : '',
+    check?.food === 'below' ? 'Comiste menos de lo habitual' : '',
+    hardSessions >= 1 ? 'Registraste una actividad exigente recientemente' : '',
+  ].filter(Boolean);
+  if (check?.energy && check.energy <= 2) factors.unshift('Reportaste poca energía');
+  if (check?.soreness === 2) factors.unshift('Reportaste cansancio muscular marcado');
+  const light = Boolean(check?.energy && check.energy <= 2 || check?.soreness === 2 || hardSessions >= 2 || factors.length >= 2);
+  return { light, checked: Boolean(check), factors, hardSessions };
 }
 
 export function settings(exercise, profile) {
@@ -134,9 +191,9 @@ export function muscleWork(model, start, end = start) {
   return muscles;
 }
 
-function plannedExercises(profile, weeklyWork, recentWork) {
+function plannedExercises(profile, weeklyWork, recentWork, light) {
   const goal = GOALS[profile.goal];
-  const limit = Math.max(2, Math.min(5, Math.floor(profile.minutes / (goal.sets === 2 ? 9 : 11))));
+  const limit = Math.max(2, Math.min(light ? 3 : 5, Math.floor(profile.minutes / (goal.sets === 2 ? 9 : 11))));
   const remaining = Object.values(EXERCISES).filter(exercise => profile.equipment.includes(exercise.equipment));
   const selected = [];
   const work = { ...weeklyWork };
@@ -165,23 +222,33 @@ function plannedExercises(profile, weeklyWork, recentWork) {
   return selected.map(exercise => exercise.id);
 }
 
-export function suggestSession(model, date, work, position = 0, extra = false) {
+export function suggestSession(model, date, work, position = 0, runBudget = null, useReadiness = false) {
   const goal = GOALS[model.profile.goal];
   const recent = muscleWork(model, addDays(date, -2), addDays(date, -1));
-  const exerciseIds = plannedExercises(model.profile, work, recent);
+  const recovery = useReadiness ? readiness(model, date) : { light: false, factors: [] };
+  const exerciseIds = plannedExercises(model.profile, work, recent, recovery.light);
   const primary = [...new Set(exerciseIds.flatMap(id => EXERCISES[id].primary))];
   const priority = primary.filter(muscle => model.profile.priorities.includes(muscle));
   const focus = (priority.length ? priority : primary).slice(0, 2).map(id => MUSCLES[id]);
-  const cardio = goal.cardio && (position % 2 === 0 || model.profile.goal === 'hybrid')
-    ? { mode: model.profile.cardio, minutes: goal.cardio } : null;
+  const preferred = model.profile.cardio;
+  const canRun = preferred !== 'run' || runBudget === null || runBudget > 0;
+  const minutes = goal.cardio || (preferred === 'run' && runBudget > 0 ? 15 : 0);
+  const cardio = !recovery.light && minutes && canRun && (position % 2 === 0 || model.profile.goal === 'hybrid')
+    ? { mode: preferred, minutes } : null;
   const title = focus.length ? focus.join(' y ') : 'Entrenamiento de fuerza';
-  const reason = priority.length ? 'El plan da espacio a tus grupos prioritarios.'
-    : extra ? 'Sesión extra ajustada al trabajo que ya registraste.' : 'El plan reparte los grupos según tus series registradas y los días disponibles.';
-  return { date, title, reason, exerciseIds, cardio, rest: false };
+  const reason = recovery.light ? `${recovery.factors[0]}. El plan propone menos series para esta sesión.`
+    : priority.length ? 'El plan da espacio a tus grupos prioritarios.' : 'El plan reparte los grupos según tus series registradas y los días disponibles.';
+  return { date, title, reason, exerciseIds, cardio, rest: false, light: recovery.light };
+}
+
+export function planSettings(exercise, profile, plan) {
+  const normal = settings(exercise, profile);
+  return plan?.light ? { ...normal, sets: Math.min(2, normal.sets) } : normal;
 }
 
 export function buildPlan(model, today = dateKey()) {
   const stats = weeklyStats(model, today);
+  const activity = activityStats(model, today);
   const first = monday(today);
   const plan = [];
   for (let weekIndex = 0; weekIndex < 2; weekIndex++) {
@@ -194,6 +261,8 @@ export function buildPlan(model, today = dateKey()) {
       ? Math.max(1, Math.min(available.length, stats.habitual)) : available.length;
     const visits = [...stats.visited].filter(date => date >= start && date <= end);
     const work = muscleWork(model, start, end);
+    let runBudget = activity.expectedRuns === null ? null : Math.max(0, activity.expectedRuns - (weekIndex === 0 ? activity.runs : 0));
+    if (weekIndex === 0 && activity.expectedKm > 0 && activity.km >= activity.expectedKm) runBudget = 0;
     const dates = Array.from({ length: 7 }, (_, index) => addDays(start, index));
     const custom = dates.filter(date => date >= today && !stats.visited.has(date) && model.overrides[date] && !model.overrides[date].rest);
     const remaining = Math.max(0, target - visits.length - custom.length);
@@ -215,14 +284,17 @@ export function buildPlan(model, today = dateKey()) {
         continue;
       }
       const scheduledBefore = plan.filter(day => day.date >= start && day.date < date && (day.status === 'done' || day.status === 'scheduled')).length;
-      const session = saved ? { ...saved, cardio: saved.cardio ?? null, reason: 'Sesión ajustada por ti.' } : suggestSession(model, date, work, scheduledBefore);
+      const session = saved ? { ...saved, cardio: saved.cardio ?? null, reason: 'Sesión ajustada por ti.' }
+        : suggestSession(model, date, work, scheduledBefore, runBudget, date === today);
       plan.push({ ...session, status: 'scheduled' });
+      if (runBudget !== null && session.cardio?.mode === 'run') runBudget = Math.max(0, runBudget - 1);
       for (const id of session.exerciseIds) {
-        for (const muscle of EXERCISES[id].primary) work[muscle] = { ...work[muscle], direct: (work[muscle]?.direct ?? 0) + GOALS[model.profile.goal].sets };
+        const exercise = EXERCISES[id];
+        for (const muscle of exercise.primary) work[muscle] = { ...work[muscle], direct: (work[muscle]?.direct ?? 0) + planSettings(exercise, model.profile, session).sets };
       }
     }
   }
-  return { plan, stats };
+  return { plan, stats, activity };
 }
 
 export function cardioLabel(mode) { return CARDIO[mode] ?? CARDIO.other; }

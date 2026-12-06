@@ -1,7 +1,7 @@
-const CACHE = 'serie-app-v2';
+const CACHE = 'serie-app-v3';
 const base = self.registration.scope;
 const files = [
-  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs',
+  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs',
   'icon.svg', 'manifest.webmanifest', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
   'assets/body-front.webp', 'assets/body-back.webp', 'assets/plex-regular.woff2', 'assets/plex-semibold.woff2',
 ];
