@@ -1,4 +1,5 @@
 import { ATHLETIC, CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
+import { currentLocale } from './i18n.mjs';
 
 export const DEFAULT_PROFILE = {
   goal: 'muscle', days: [0, 2, 4], minutes: 55, units: 'kg', adapt: true,
@@ -24,7 +25,7 @@ export function dayIndex(key) { return (fromDate(key).getDay() + 6) % 7; }
 export function monday(key) { return addDays(key, -dayIndex(key)); }
 
 export function formatDate(key, options = { weekday: 'long', day: 'numeric', month: 'long' }) {
-  return new Intl.DateTimeFormat('es-PE', options).format(fromDate(key));
+  return new Intl.DateTimeFormat(currentLocale(), options).format(fromDate(key));
 }
 
 export function kg(value, units) { return units === 'lb' ? Math.round(value / 2.2046226218 * 10000) / 10000 : value; }
@@ -45,12 +46,20 @@ export function readModel(records) {
     routines: list.filter(record => record.type === 'routine').sort((a, b) => b.updatedAt - a.updatedAt),
     overrides: Object.fromEntries(list.filter(record => record.type === 'plan').map(record => [record.data.date, record.data])),
     recovery: Object.fromEntries(list.filter(record => record.type === 'recovery').map(record => [record.data.date, record.data])),
+    measurements: list.filter(record => record.type === 'measurement').sort((a, b) => a.data.date.localeCompare(b.data.date)),
   };
 }
 
 export function activeSession(model) { return model.sessions.find(session => !session.data.endedAt); }
 
 export function sessionSets(model, id) { return model.series.filter(set => set.data.sessionId === id); }
+
+export function quickExercises(model) {
+  return [...new Set([
+    ...model.series.slice().reverse().map(record => record.data.exerciseId),
+    ...model.routines.flatMap(record => record.data.entries.map(entry => entry.exerciseId)),
+  ])].filter(id => Object.hasOwn(EXERCISES, id));
+}
 
 export function attendance(model) {
   const completedGymSessions = new Set(model.series.map(set => set.data.sessionId));
@@ -254,11 +263,7 @@ export function buildPlan(model, today = dateKey()) {
   for (let weekIndex = 0; weekIndex < 2; weekIndex++) {
     const start = addDays(first, 7 * weekIndex);
     const end = addDays(start, 6);
-    const override = model.profile.overrides;
-    const explicit = override?.start === start;
-    const available = explicit ? override.days : model.profile.days;
-    const target = !explicit && model.profile.adapt && stats.habitual !== null
-      ? Math.max(1, Math.min(available.length, stats.habitual)) : available.length;
+    const { available, target } = gymCadence(model.profile, stats, start);
     const visits = [...stats.visited].filter(date => date >= start && date <= end);
     const work = muscleWork(model, start, end);
     let runBudget = activity.expectedRuns === null ? null : Math.max(0, activity.expectedRuns - (weekIndex === 0 ? activity.runs : 0));
@@ -295,6 +300,34 @@ export function buildPlan(model, today = dateKey()) {
     }
   }
   return { plan, stats, activity };
+}
+
+function gymCadence(profile, stats, start) {
+  const explicit = profile.overrides?.start === start;
+  const available = (explicit ? profile.overrides.days : profile.days).slice().sort((a, b) => a - b);
+  const target = !explicit && profile.adapt && stats.habitual !== null
+    ? Math.max(1, Math.min(available.length, stats.habitual)) : available.length;
+  return { available, target };
+}
+
+export function progressPeriods(model, stats, today) {
+  const week = monday(today);
+  const month = `${today.slice(0, 7)}-01`;
+  const nextMonth = dateKey(new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 1, 12));
+  const actual = (start, end) => [...stats.visited].filter(date => date >= start && date < end && date <= today).length;
+  const referenceDates = start => {
+    const dates = Array.from({ length: 7 }, (_, index) => addDays(start, index));
+    const { available, target } = gymCadence(model.profile, stats, start);
+    const edits = dates.filter(date => model.overrides[date] && !model.overrides[date].rest);
+    const regular = available.map(day => dates[day]).filter(date => !model.overrides[date]);
+    return [...edits, ...regular.slice(0, Math.max(0, target - edits.length))];
+  };
+  const monthly = [];
+  for (let start = monday(month); start < nextMonth; start = addDays(start, 7)) monthly.push(...referenceDates(start));
+  return {
+    week: { done: actual(week, addDays(week, 7)), target: referenceDates(week).length },
+    month: { done: actual(month, nextMonth), target: monthly.filter(date => date >= month && date < nextMonth).length },
+  };
 }
 
 export function cardioLabel(mode) { return CARDIO[mode] ?? CARDIO.other; }

@@ -1,8 +1,9 @@
-const CACHE = 'serie-app-v4';
+const CACHE = 'serie-app-v5';
 const base = self.registration.scope;
 const files = [
   'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs',
-  'icon.svg', 'manifest.webmanifest', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
+  'i18n.mjs', 'manifest.webmanifest', 'assets/logo.png', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
+  'assets/anatomy-female-front.mjs', 'assets/anatomy-female-back.mjs', 'assets/body-female-front.webp', 'assets/body-female-back.webp',
   'assets/body-front.webp', 'assets/body-back.webp', 'assets/plex-regular.woff2', 'assets/plex-semibold.woff2',
 ];
 const sdk = ['app', 'auth', 'firestore'].map(name => `https://www.gstatic.com/firebasejs/13.4.0/firebase-${name}.js`);
@@ -10,7 +11,7 @@ const sdk = ['app', 'auth', 'firestore'].map(name => `https://www.gstatic.com/fi
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll(files.map(file => new URL(file, base)));
+    await cache.addAll(files.map(file => new Request(new URL(file, base), { cache: 'reload' })));
     await self.skipWaiting();
   })());
   event.waitUntil((async () => {

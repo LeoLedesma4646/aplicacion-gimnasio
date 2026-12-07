@@ -1,7 +1,7 @@
 export const MUSCLES = {
   chest: 'Pecho', shoulders: 'Hombros', biceps: 'Bíceps', triceps: 'Tríceps',
   forearms: 'Antebrazos', abs: 'Abdominales', obliques: 'Oblicuos',
-  quads: 'Cuádriceps', adductors: 'Aductores', calves: 'Pantorrillas',
+  quads: 'Cuádriceps', adductors: 'Aductores', abductors: 'Abductores', calves: 'Pantorrillas',
   traps: 'Trapecios', back: 'Espalda', lumbar: 'Zona lumbar',
   glutes: 'Glúteos', hamstrings: 'Isquiotibiales',
 };

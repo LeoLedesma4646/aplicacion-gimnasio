@@ -21,7 +21,8 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 export function observeUser(next, error) { return onAuthStateChanged(auth, next, error); }
 
-export function login() {
+export function login(locale) {
+  auth.languageCode = locale;
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   return signInWithPopup(auth, provider);

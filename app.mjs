@@ -1,5 +1,6 @@
 import { ATHLETIC, CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
 import { duplicateActivity, readActivityFile, stravaSummary } from './activities.mjs';
+import { currentLocale, LANGUAGES, setLanguage, t } from './i18n.mjs';
 import {
   DAY_NAMES, activeSession, addDays, buildPlan, dateKey, displayWeight, formatDate,
   kg, monday, planSettings, progression, readModel, readiness, sessionSets, settings,
@@ -7,13 +8,13 @@ import {
 import { createStore, readLocal, uid } from './store.mjs';
 import {
   button, cardioOptions, checks, chrome, exerciseChoices, historyPage, icon, option,
-  planPage, safe, sessionPage, todayPage,
+  MEASUREMENTS, planPage, progressPage, safe, sessionPage, todayPage,
 } from './views.mjs';
 
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
-const pages = { hoy: todayPage, plan: planPage, historial: historyPage, sesion: sessionPage };
+const pages = { hoy: todayPage, plan: planPage, progreso: progressPage, historial: historyPage, sesion: sessionPage };
 const drafts = new Map();
 const openHistory = new Set();
 const introduced = new Set();
@@ -21,6 +22,8 @@ const map = { mode: 'planned', range: 'next', selected: '' };
 let expandedEntry = '';
 let planDate = dateKey();
 let historyFilter = '';
+let quickId = '';
+let quickDraft = {};
 let user = null;
 let firebase;
 let authPhase = 'starting';
@@ -33,7 +36,7 @@ function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory };
+  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft };
 }
 
 function renderChrome() {
@@ -49,6 +52,7 @@ function renderChrome() {
 
 function render() {
   const view = context();
+  setLanguage(view.model.profile.setup?.locale);
   if (!view.session?.data.entries.some(item => item.id === expandedEntry) && expandedEntry !== 'collapsed') {
     expandedEntry = view.session?.data.entries[0]?.id ?? '';
     view.expandedEntry = expandedEntry;
@@ -70,24 +74,24 @@ function go(page) {
 
 function notice(message) {
   clearTimeout(toastTimer);
-  toast.textContent = message;
+  toast.textContent = t(message);
   toast.classList.add('visible');
   toastTimer = setTimeout(() => toast.classList.remove('visible'), 3100);
 }
 
 function openDialog(title, body, form = '', attrs = '') {
-  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${safe(title)}</h2>${button('Cerrar', 'dialog-close', { variant: 'outline', symbol: 'close', iconOnly: true })}</div>
+  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${safe(t(title))}</h2>${button('Cerrar', 'dialog-close', { variant: 'outline', symbol: 'close', iconOnly: true })}</div>
     ${form ? `<form class="dialog-body" data-form="${form}" ${attrs}>${body}<div class="form-error" role="alert"></div></form>` : `<div class="dialog-body">${body}</div>`}`;
   if (!dialog.open) dialog.showModal();
 }
 
 function formError(message) {
   const area = dialog.querySelector('.form-error');
-  if (area) area.textContent = message;
+  if (area) area.textContent = t(message);
   else notice(message);
 }
 
-const submitButton = (label = 'Guardar cambios') => `<button class="btn" type="submit">${icon('check')}${safe(label)}</button>`;
+const submitButton = (label = 'Guardar cambios') => `<button class="btn" type="submit">${icon('check')}${safe(t(label))}</button>`;
 const entryFor = (exerciseId, profile, target) => ({ id: uid(), exerciseId, target: target ?? settings(EXERCISES[exerciseId], profile) });
 
 function saveSession(session, changes) {
@@ -111,13 +115,13 @@ function start(title, items = []) {
 function accountDialog() {
   if (!user) {
     openDialog('Cuenta y acceso', `<p>Usa Google para sincronizar tus entrenamientos entre dispositivos.</p><p class="small muted">Los registros del modo local quedan en este navegador.</p>
-      <div class="dialog-actions">${button('Continuar con Google', 'google')}</div>`);
+      <div class="dialog-actions">${button('Idioma y perfil', 'profile', { variant: 'outline' })}${button('Continuar con Google', 'google')}</div>`);
     return;
   }
   const data = readLocal().records;
   const pending = Object.values(data).some(record => !record.data.deleted && !store.records[record.id]);
   openDialog('Mi cuenta', `<div class="stack"><p><strong>${safe(user.displayName || 'Cuenta de Google')}</strong></p><p class="small muted">${safe(user.email)}</p><p class="small muted">${safe(store.status().label)}</p></div>
-    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
+    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
 }
 
 function authMessage(error) {
@@ -138,13 +142,45 @@ async function signIn() {
     return;
   }
   signingIn = true;
-  try { await firebase.login(); if (dialog.open) dialog.close(); }
+  const original = dialog.firstElementChild;
+  try {
+    await firebase.login(currentLocale());
+    if (dialog.open && dialog.firstElementChild === original) dialog.close();
+  }
   catch (error) { notice(authMessage(error)); }
   finally { signingIn = false; }
 }
 
 function field(label, name, value, attributes = '') {
-  return `<label class="field">${safe(label)}<input name="${name}" value="${safe(value)}" ${attributes}></label>`;
+  return `<label class="field">${safe(t(label))}<input name="${name}" value="${safe(value)}" ${attributes}></label>`;
+}
+
+function profileFields(setup) {
+  return `<div class="two-fields">
+    <label class="field">${safe(t('Idioma'))}<select name="locale" dir="auto" aria-label="${safe(t('Idioma'))}">${Object.entries(LANGUAGES).map(([id, label]) => option(id, label, setup?.locale ?? 'es')).join('')}</select></label>
+    <label class="field">${safe(t('Sexo para elegir el mapa muscular'))}<select name="sex" aria-label="${safe(t('Sexo para elegir el mapa muscular'))}">${option('skip', 'Prefiero omitir', setup?.sex ?? 'skip')}${option('male', 'Hombre', setup?.sex)}${option('female', 'Mujer', setup?.sex)}</select></label></div>
+    ${field('Altura (cm)', 'height', setup?.height ?? '', 'type="number" inputmode="decimal" min="30" max="300" step="any"')}`;
+}
+
+function readSetup(values, done = false) {
+  return { locale: values.get('locale'), sex: values.get('sex'), height: Number(values.get('height')) || null, done };
+}
+
+function profileDialog() {
+  const { model } = context();
+  openDialog('Idioma y perfil', `${profileFields(model.profile.setup)}
+    <div class="dialog-actions">${button('Editar encuesta', 'intro', { variant: 'outline' })}${submitButton()}</div>`, 'profile');
+}
+
+function measurementDialog(id) {
+  const { today } = context();
+  const record = store.records[id];
+  const date = record?.data.date ?? today;
+  openDialog(record ? 'Editar medidas' : 'Agregar medidas', `<p class="small muted">${safe(t('Todas las medidas son opcionales.'))}</p>
+    ${field('Fecha', 'date', date, `type="date" min="1900-01-01" max="${today}" required${record ? ' readonly' : ''}`)}
+    <div class="two-fields">${Object.entries(MEASUREMENTS).map(([key, [label, min, max]]) =>
+      field(label, key, record?.data[key] ?? '', `type="number" inputmode="decimal" min="${min}" max="${max}" step="any"`)).join('')}</div>
+    <div class="dialog-actions">${submitButton()}</div>`, 'measurement', record ? `data-id="${id}"` : '');
 }
 
 function preferences() {
@@ -170,21 +206,23 @@ function preferences() {
 function intro() {
   const { profile } = context().model;
   const initial = profile.onboarding;
-  const choices = Object.fromEntries(DAY_NAMES.map((name, index) => [index, name.slice(0, 3)]));
+  const choices = Object.fromEntries(DAY_NAMES.map((_, index) => [index, formatDate(addDays('2026-01-05', index), { weekday: 'short' })]));
   const goals = Object.entries(GOALS).map(([id, goal]) => option(id, goal.label, profile.goal)).join('');
-  openDialog('Tu punto de partida', `<p class="muted">Cuéntanos cómo entrenas. Serie usará estas respuestas para armar tus primeras sesiones y ajustará el plan con tus registros.</p>
-    <label class="field">Objetivo principal<select name="goal" aria-label="Objetivo principal">${goals}</select></label>
-    <fieldset><legend>Días disponibles para el gimnasio</legend>${checks('days', choices, profile.days.map(String))}</fieldset>
-    <fieldset><legend>Actividades que practicas</legend>${checks('sports', CARDIO, initial?.sports ?? [])}</fieldset>
+  openDialog('Tu punto de partida', `<p class="muted">${safe(t('Cuéntanos cómo entrenas. Serie ajustará tu plan con tus registros.'))}</p>
+    ${profileFields(profile.setup)}
+    ${field('Peso corporal (kg)', 'initial-weight', '', 'type="number" inputmode="decimal" min="1" max="700" step="any"')}
+    <label class="field">${safe(t('Objetivo principal'))}<select name="goal" aria-label="${safe(t('Objetivo principal'))}">${goals}</select></label>
+    <fieldset><legend>${safe(t('Días disponibles para el gimnasio'))}</legend>${checks('days', choices, profile.days.map(String))}</fieldset>
+    <fieldset><legend>${safe(t('Actividades que practicas'))}</legend>${checks('sports', CARDIO, initial?.sports ?? [])}</fieldset>
     <div class="two-fields">${field('Corridas por semana', 'runs', initial?.runs ?? 0, 'type="number" min="0" max="21" required')}
-    ${field('Km por corrida habitual', 'run-km', initial?.runKm ?? '', 'type="number" min="0.01" max="1000" step="any" placeholder="Opcional"')}</div>
+    ${field('Km por corrida habitual', 'run-km', initial?.runKm ?? '', 'type="number" min="0.01" max="1000" step="any"')}</div>
     <div class="dialog-actions">${button('Saltar por ahora', 'dialog-close', { variant: 'outline' })}${submitButton('Personalizar mi plan')}</div>`, 'intro');
 }
 
 function introduceIfNeeded() {
   const who = user?.uid ?? 'device';
-  if (introduced.has(who) || store.records.profile?.data.onboarding || context().session || dialog.open) return;
-  const key = `serie.intro.seen.${who}`;
+  if (introduced.has(who) || store.records.profile?.data.setup?.done || dialog.open) return;
+  const key = `serie.intro.v2.seen.${who}`;
   try {
     if (localStorage.getItem(key)) return;
     localStorage.setItem(key, 'yes');
@@ -195,10 +233,11 @@ function introduceIfNeeded() {
 
 function showMethod() {
   openDialog('Cómo se calcula tu plan', `<ol class="method">
-    <li><strong>Tu frecuencia.</strong> Empieza con tu encuesta. Cuenta cada fecha de gimnasio una vez y mide las corridas por separado. Con dos a cuatro semanas completas, usa la mediana de las sesiones registradas para ajustar el plan a tu agenda.</li>
+    <li><strong>Tu frecuencia.</strong> Empieza con tu encuesta. Al registrar una serie o actividad, actualiza la visita y las sesiones que quedan pendientes. Cuenta cada fecha de gimnasio una vez y mide las corridas por separado. Con dos a cuatro semanas completas usa la mediana de las visitas, limitada por tus días disponibles. Tus cambios de agenda tienen prioridad.</li>
     <li><strong>Qué toca entrenar.</strong> Considera tu objetivo, tiempo y equipo. Da prioridad a los grupos que marcaste y a los que han acumulado menos trabajo, y reparte patrones de movimiento. El mapa marca en rojo lo registrado y en verde lo programado.</li>
     <li><strong>Progresión por ejercicio.</strong> Compara la misma variante, carga y número de series. Si te quedan repeticiones en reserva, propone sumar una repetición. Si alcanzas el máximo en todas las series durante dos sesiones y confirmas al menos dos repeticiones en reserva al final, propone el incremento que elegiste.</li>
     <li><strong>Carga y recuperación.</strong> Multiplica minutos por esfuerzo percibido cuando registras ambos. El sueño, la energía, el cansancio muscular y cómo comiste pueden bajar las series para hoy. Estos datos son opcionales.</li>
+    <li><strong>Tu progreso.</strong> Semana y mes comparan fechas de gimnasio registradas con una meta calculada con tu agenda actual y los cambios de días que guardaste. La meta puede cambiar al editar tu plan. El gráfico de peso usa las mediciones que tú ingresas.</li>
   </ol><p class="small muted">Los rangos, incrementos y umbrales son puntos de partida ajustables. Puedes editar las sesiones antes de entrenar.</p>
   <div class="source-links small"><a href="https://peerj.com/articles/14142/" target="_blank" rel="noopener">Estudio sobre la progresión</a><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" target="_blank" rel="noopener">Guía del ACSM</a><a href="https://pubmed.ncbi.nlm.nih.gov/33508782/" target="_blank" rel="noopener">Esfuerzo por sesión</a></div>`);
 }
@@ -259,7 +298,7 @@ function prepareRoutineImport(input, model) {
 function editSet(record) {
   const { units } = context().model.profile;
   const data = record.data;
-  openDialog('Editar serie', `<p class="muted small">${safe(EXERCISES[data.exerciseId].name)}</p><div class="two-fields">
+  openDialog('Editar serie', `<p class="muted small">${safe(t(EXERCISES[data.exerciseId].name))}</p><div class="two-fields">
     ${field(`Peso (${units})`, 'weight', displayWeight(data.weight, units), `type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" required`)}
     ${field('Repeticiones', 'reps', data.reps, 'type="number" inputmode="numeric" min="1" max="500" required')}</div>
     <label class="field">Tipo de serie<select name="warmup">${option('work', 'Trabajo', data.warmup ? 'warmup' : 'work')}${option('warmup', 'Calentamiento', data.warmup ? 'warmup' : 'work')}</select></label>
@@ -270,7 +309,7 @@ function editSet(record) {
 
 function editTarget(entry, profile) {
   const current = { ...settings(EXERCISES[entry.exerciseId], profile), ...entry.target };
-  openDialog('Objetivo del ejercicio', `<p class="muted small">${safe(EXERCISES[entry.exerciseId].name)}</p><div class="two-fields">
+  openDialog('Objetivo del ejercicio', `<p class="muted small">${safe(t(EXERCISES[entry.exerciseId].name))}</p><div class="two-fields">
     ${field('Repeticiones mínimas', 'min', current.min, 'type="number" min="1" max="50" required')}${field('Repeticiones máximas', 'max', current.max, 'type="number" min="1" max="50" required')}
     ${field('Series de trabajo', 'sets', current.sets, 'type="number" min="1" max="12" required')}${field(`Incremento (${profile.units})`, 'step', displayWeight(current.step, profile.units), 'type="number" min="0" max="100" step="any" required')}</div><div class="dialog-actions">${submitButton()}</div>`, 'target', `data-id="${entry.id}"`);
 }
@@ -364,6 +403,19 @@ const actions = {
   'dialog-close'() { dialog.close(); },
   preferences,
   intro,
+  profile: profileDialog,
+  measure({ id }) { measurementDialog(id); },
+  'quick-search'() { openDialog('Buscar ejercicio', exerciseChoices([], 'quick')); },
+  'quick-pick'({ id }) {
+    if (!Object.hasOwn(EXERCISES, id)) return;
+    const pickingInDialog = dialog.open;
+    quickId = !pickingInDialog && quickId === id ? '' : id;
+    quickDraft = {};
+    if (pickingInDialog) dialog.close();
+    render();
+    if (quickId) main.querySelector('.quick-form input')?.focus();
+    else main.querySelector(`[data-action="quick-pick"][data-id="${id}"]`)?.focus();
+  },
   recovery: recoveryDialog,
   sources: activitySources,
   'strava-draft'({ id }) { shareDraft(id); },
@@ -479,11 +531,38 @@ function registerSet(form, values, view) {
   notice(actual.warmup ? 'Calentamiento registrado.' : 'Serie registrada.');
 }
 
+function registerQuickSet(form, values, view) {
+  const { model, session, today } = view;
+  const exerciseId = form.dataset.entry;
+  if (!Object.hasOwn(EXERCISES, exerciseId) || session && session.data.date !== today || values.get('weight') === '') return;
+  const actual = setValues(values, model.profile.units);
+  if (!Number.isFinite(actual.weight) || actual.weight < 0 || actual.weight > 1000 || !Number.isInteger(actual.reps) || actual.reps < 1 || actual.reps > 500) return;
+  const existing = session ?? model.sessions.find(record => record.data.kind === 'gym' && record.data.date === today);
+  const at = Date.now();
+  const day = existing?.data ?? { date: today, title: 'Registro rápido', kind: 'gym', startedAt: at, endedAt: null, entries: [] };
+  const sessionId = existing?.id ?? `quick-${today}`;
+  const shown = day.entries.find(item => item.exerciseId === exerciseId);
+  if (!shown && day.entries.length >= 30) return notice('La sesión llegó al máximo de ejercicios.');
+  const preset = model.routines.flatMap(record => record.data.entries).find(entry => entry.exerciseId === exerciseId);
+  const entry = shown ?? entryFor(exerciseId, model.profile, preset?.target);
+  const prior = sessionSets(model, sessionId).filter(record => record.data.entryId === entry.id).at(-1)?.data;
+  if (prior && at - prior.at < 550 && prior.reps === actual.reps && prior.weight === actual.weight && !prior.warmup) return;
+  const changed = shown ? [] : [{ id: sessionId, type: 'session', data: { ...day, entries: [...day.entries, entry] } }];
+  changed.push({ id: uid(), type: 'set', data: { ...actual, sessionId, entryId: entry.id, exerciseId, rir: null, at } });
+  quickDraft = {};
+  store.save(changed);
+  map.mode = 'worked';
+  map.range = 'today';
+  render();
+  main.querySelector('.quick-form input')?.focus();
+  notice('Serie registrada.');
+}
+
 function savePreferences(values, view) {
   const days = values.getAll('days').map(Number);
   const equipment = values.getAll('equipment');
   if (!days.length || !equipment.length) return 'Selecciona al menos un día habitual y un tipo de equipo.';
-  store.save([{ id: 'profile', type: 'profile', data: {
+  store.save([{ id: 'profile', type: 'profile', data: { ...view.model.profile,
     goal: values.get('goal'), days, minutes: Number(values.get('minutes')), units: values.get('units'), adapt: values.has('adapt'),
     equipment, priorities: values.getAll('priorities'), cardio: values.get('cardio'), athletic: values.get('athletic'),
     overrides: values.has('override') ? { start: monday(view.today), days: values.getAll('weekdays').map(Number) } : null,
@@ -502,6 +581,21 @@ function submitDialog(form, values, view) {
     catch (error) { return error.message; }
   }
   if (formType === 'preferences') return savePreferences(values, view);
+  if (formType === 'profile') {
+    store.save([{ id: 'profile', type: 'profile', data: { ...model.profile, setup: readSetup(values, model.profile.setup?.done) } }]);
+    render();
+  }
+  if (formType === 'measurement') {
+    const date = values.get('date');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return 'Revisa la fecha.';
+    const id = `measure-${date}`;
+    const data = { ...(record ? {} : store.records[id]?.data), date };
+    const keys = Object.keys(MEASUREMENTS);
+    if (!record && keys.every(key => values.get(key) === '')) return 'Ingresa al menos una medida.';
+    for (const key of keys) if (values.get(key) !== '') data[key] = Number(values.get(key));
+    data.deleted = keys.every(key => data[key] == null);
+    store.save([{ id, type: 'measurement', data }]);
+  }
   if (formType === 'intro') {
     const days = values.getAll('days').map(Number);
     if (!days.length) return 'Selecciona al menos un día habitual de gimnasio.';
@@ -509,9 +603,17 @@ function submitDialog(form, values, view) {
     const sports = values.getAll('sports');
     if (runs > 0 && !sports.includes('run')) sports.unshift('run');
     const cardio = runs > 0 ? 'run' : sports[0] ?? model.profile.cardio;
-    store.save([{ id: 'profile', type: 'profile', data: { ...model.profile, goal: values.get('goal'), days, cardio,
+    const changes = [{ id: 'profile', type: 'profile', data: { ...model.profile, goal: values.get('goal'), days, cardio,
       onboarding: { runs, runKm: Number(values.get('run-km')) || null, sports },
-    } }]);
+      setup: readSetup(values, true),
+    } }];
+    const weight = Number(values.get('initial-weight'));
+    if (weight) {
+      const id = `measure-${today}`;
+      changes.push({ id, type: 'measurement', data: { ...store.records[id]?.data, weight, date: today, deleted: false } });
+    }
+    store.save(changes);
+    render();
   }
   if (formType === 'recovery') {
     store.save([{ id: `recovery-${today}`, type: 'recovery', data: { date: today, sleep: values.get('sleep'), food: values.get('food'),
@@ -592,6 +694,7 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   const values = new FormData(form);
   if (form.dataset.form === 'set') return registerSet(form, values, context());
+  if (form.dataset.form === 'quick-set') return registerQuickSet(form, values, context());
   if (form.dataset.form === 'import-activity') { void importActivity(form, values); return; }
   const error = submitDialog(form, values, context());
   if (error) return formError(error);
@@ -600,6 +703,19 @@ document.addEventListener('submit', event => {
 });
 
 document.addEventListener('change', event => {
+  if (event.target.name === 'locale' && event.target.closest('#dialog')) {
+    const previous = new FormData(event.target.form);
+    const selected = previous.get('locale');
+    setLanguage(selected);
+    if (event.target.form.dataset.form === 'intro') intro();
+    else profileDialog();
+    for (const field of dialog.querySelectorAll('input, select')) {
+      if (field.type === 'checkbox') field.checked = previous.getAll(field.name).includes(field.value);
+      else if (previous.has(field.name)) field.value = previous.get(field.name);
+    }
+    dialog.querySelector('[name="locale"]')?.focus();
+    return;
+  }
   if (event.target.id === 'share-details') {
     const { model } = context();
     const session = model.sessions.find(record => record.id === event.target.dataset.id);
@@ -629,8 +745,14 @@ document.addEventListener('input', event => {
   const form = event.target.closest('.set-form');
   if (form) {
     const values = new FormData(form);
-    drafts.set(form.dataset.entry, Object.fromEntries(values));
+    if (form.dataset.form === 'quick-set') quickDraft = Object.fromEntries(values);
+    else drafts.set(form.dataset.entry, Object.fromEntries(values));
   }
+});
+
+dialog.addEventListener('close', () => {
+  setLanguage(context().model.profile.setup?.locale);
+  if (!user || store.status().tone === 'ok') introduceIfNeeded();
 });
 
 document.addEventListener('toggle', event => {
@@ -654,6 +776,8 @@ async function initializeAuth() {
       user = current;
       store = createStore({ userId: user?.uid, transport: user ? firebase.recordsFor(user.uid) : undefined, change: storeChanged });
       expandedEntry = '';
+      quickId = '';
+      quickDraft = {};
       drafts.clear();
       openHistory.clear();
       render();

@@ -1,6 +1,6 @@
 MuscleMap
 https://github.com/Jsplice/MuscleMap
-Body renderings in grayscale and SVG geometry adapted from the male front and back assets.
+Body renderings in grayscale and SVG geometry adapted from the male and female front and back assets.
 
 MIT License
 
