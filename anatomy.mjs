@@ -5,11 +5,11 @@ import * as femaleFront from './assets/anatomy-female-front.mjs';
 import * as femaleBack from './assets/anatomy-female-back.mjs';
 import { t } from './i18n.mjs';
 
-export function anatomy(view, zones, selected, state, sex) {
+export function anatomy(view, zones, selected, state, sex, context = 'main') {
   const female = sex === 'female';
   const figure = female ? (view === 'front' ? femaleFront : femaleBack) : (view === 'front' ? front : back);
   const caption = view === 'front' ? 'Frente' : 'Espalda';
-  const mask = `atlas-${view}-outline`;
+  const mask = `atlas-${context}-${view}-outline`;
   return `<svg class="anatomy ${state}" viewBox="${female ? '174 22 676 1472' : '172 48 680 1407'}" aria-label="${t('Mapa muscular')} · ${t(caption)}">
     <defs><clipPath id="${mask}"><path d="${figure.outline}"/></clipPath></defs>
     <path class="atlas-outline" d="${figure.outline}" aria-hidden="true"/>
@@ -17,7 +17,9 @@ export function anatomy(view, zones, selected, state, sex) {
     ${Object.entries(figure.muscles).map(([id, shapes]) => {
       const zone = zones[id];
       const tone = zone?.direct ? 'direct' : zone?.secondary ? 'secondary' : 'quiet';
-      return `<g class="muscle ${tone}${id === selected ? ' selected' : ''}" tabindex="0" role="button" aria-label="${t(MUSCLES[id])}" aria-pressed="${id === selected}" data-action="muscle" data-muscle="${id}"><title>${t(MUSCLES[id])}</title>${shapes.map(d => `<path d="${d}"/>`).join('')}</g>`;
+      const label = t(`Músculo: ${MUSCLES[id]}`).replace(/^Músculo: /, '');
+      const controls = context === 'main' ? ` tabindex="0" role="button" aria-label="${label}" aria-pressed="${id === selected}" data-action="muscle"` : '';
+      return `<g class="muscle ${tone}${id === selected ? ' selected' : ''}" data-muscle="${id}"${controls}><title>${label}</title>${shapes.map(d => `<path d="${d}"/>`).join('')}</g>`;
     }).join('')}
   </svg>`;
 }

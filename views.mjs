@@ -3,7 +3,7 @@ import { CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
 import { currentLocale, t } from './i18n.mjs';
 import {
   addDays, athleticLabel, cardioLabel, displayWeight, exerciseHistory, formatDate,
-  exertionLoad, monday, muscleWork, planSettings, progressPeriods, progression, quickExercises, sessionSets, settings,
+  exertionLoad, exerciseTrends, monday, muscleWork, planSettings, progressPeriods, progression, quickExercises, sessionCompletion, sessionSets, settings,
 } from './model.mjs';
 
 const paths = {
@@ -22,16 +22,18 @@ const paths = {
   tune: '<path d="M4 7h16M4 17h16"/><circle fill="currentColor" stroke="none" cx="9" cy="7" r="2.2"/><circle fill="currentColor" stroke="none" cx="15" cy="17" r="2.2"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  sync: '<path d="M20 7v5h-5M4 17v-5h5m10.6-1a8 8 0 0 0-13-5M4.4 13a8 8 0 0 0 13 5"/>',
   chart: '<path d="m3 17 6-6 4 4 7-9m-5 0h5v5"/>',
 };
 
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? ''}</svg>`;
 
 export const safe = value => String(value ?? '').replace(/[&<>"']/g, letter => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[letter]);
+export const tx = (key, values) => safe(t(key, values));
 const mark = value => value ? ' checked' : '';
 const selected = value => value ? ' selected' : '';
 export const option = (value, label, current) => `<option value="${safe(value)}"${selected(value === current)}>${safe(t(label))}</option>`;
-export const count = (value, singular, plural = `${singular}s`) => `${value} ${value === 1 ? singular : plural}`;
+export const count = (value, singular, plural = `${singular}s`) => t(`{n} ${value === 1 ? singular : plural}`, { n: formatNumber(value) });
 
 export function button(label, action, options = {}) {
   const { variant = '', symbol = '', attrs = '', disabled = false, iconOnly = false } = options;
@@ -48,27 +50,26 @@ export function chrome(page, user, sync, authPhase) {
   return {
     nav: nav(page),
     sidebar: `<button class="nav-link" type="button" data-action="account">${icon('user')}${user ? safe(name) : safe(t('Cuenta y acceso'))}</button>`,
-    breadcrumb: `<span class="muted">${safe(t('Entrenamiento'))}</span>${icon('chevron')}<span>${safe(t({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso' }[page]))}</span>`,
-    actions: `<button class="sync ${sync.tone}" type="button" data-action="sync" title="${safe(sync.label)}"><span class="dot"></span><span>${safe(sync.label)}</span></button>
-      ${user ? `<button class="btn outline icon-only" data-action="account" aria-label="Cuenta de ${safe(name)}"><span class="avatar">${safe(name[0])}</span></button>`
+    breadcrumb: `<span class="muted">${tx('Entrenamiento')}</span>${icon('chevron')}<span>${tx({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso' }[page])}</span>`,
+    actions: `<button class="sync ${sync.tone}" type="button" data-action="sync" title="${tx(sync.label)}"><span class="dot"></span><span>${tx(sync.label)}</span></button>
+      ${user ? `<button class="btn outline icon-only" data-action="account" aria-label="${tx('Cuenta de {name}', { name })}"><span class="avatar">${safe(name[0])}</span></button>`
       : button('Entrar con Google', 'google', { variant: 'outline', disabled: authPhase === 'starting' })}`,
   };
 }
 
 export function weekStrip(plan, today, selectedDate) {
   const start = monday(today);
-  return `<div class="week-strip" aria-label="Semana actual">${plan.filter(day => day.date >= start && day.date < addDays(start, 7)).map(day => `
-    <button type="button" class="week-day ${day.status === 'scheduled' ? 'planned' : day.status}${day.date === today ? ' now' : ''}" data-action="pick-day" data-date="${day.date}" aria-label="${safe(formatDate(day.date))}, ${safe(day.status === 'scheduled' ? 'entrenamiento previsto' : day.title)}" aria-pressed="${day.date === selectedDate}">
+  return `<div class="week-strip" aria-label="${tx('Semana actual')}">${plan.filter(day => day.date >= start && day.date < addDays(start, 7)).map(day => `
+    <button type="button" class="week-day ${day.status === 'scheduled' ? 'planned' : day.status}${day.date === today ? ' now' : ''}" data-action="pick-day" data-date="${day.date}" aria-label="${safe(formatDate(day.date))}, ${tx(day.status === 'scheduled' ? 'Sesión programada' : day.title)}" aria-pressed="${day.date === selectedDate}">
       <span>${formatDate(day.date, { weekday: 'short' }).replace('.', '')}</span><strong>${Number(day.date.slice(-2))}</strong><span class="day-mark"></span>
     </button>`).join('')}</div>`;
 }
 
-function plannedZones(session, profile) {
+function zonesFor(entries) {
   const zones = {};
-  for (const id of session?.exerciseIds ?? []) {
+  for (const { exerciseId: id, sets: series } of entries) {
     const exercise = EXERCISES[id];
     if (!exercise) continue;
-    const series = planSettings(exercise, profile, session).sets;
     for (const [muscles, type] of [[exercise.primary, 'direct'], [exercise.secondary, 'secondary']]) {
       for (const muscle of muscles) {
         const item = zones[muscle] ??= { direct: 0, secondary: 0, exercises: {} };
@@ -81,6 +82,12 @@ function plannedZones(session, profile) {
   return zones;
 }
 
+function atlas(model, zones, state, selected = '', scope = 'main') {
+  return `<div class="figures">${[['front', 'Frente'], ['back', 'Espalda']].map(([view, label]) =>
+    `<figure>${anatomy(view, zones, selected, state, model.profile.setup?.sex, scope)}<figcaption>${tx(label)}</figcaption></figure>`).join('')}</div>
+    <div class="legend"><span><i class="swatch ${state}"></i>${tx('Trabajo directo')}</span><span><i class="swatch ${state} secondary"></i>${tx('Trabajo secundario')}</span></div>`;
+}
+
 export function mapPanel({ model, plan, today, planDate, map }) {
   const planned = map.mode === 'planned';
   const day = map.range === 'today' ? plan.find(item => item.date === today && item.status === 'scheduled')
@@ -88,34 +95,45 @@ export function mapPanel({ model, plan, today, planDate, map }) {
       : map.range === 'date' ? plan.find(item => item.date === planDate && item.status === 'scheduled')
         : plan.find(item => item.status === 'scheduled' && item.date >= today);
   const workStart = map.range === 'week' ? monday(today) : map.range === 'date' ? planDate : today;
-  const zones = planned ? plannedZones(day, model.profile) : muscleWork(model, workStart, map.range === 'date' ? planDate : today);
+  const zones = planned ? zonesFor((day?.exerciseIds ?? []).filter(id => EXERCISES[id]).map(id =>
+    ({ exerciseId: id, sets: planSettings(EXERCISES[id], model.profile, day).sets }))) : muscleWork(model, workStart, map.range === 'date' ? planDate : today);
   const state = planned ? 'planned' : 'worked';
   const zone = map.selected ? zones[map.selected] : null;
   const next = plan.find(item => item.status === 'scheduled' && item.date >= today);
-  let detail = planned ? (day ? `Previsto para el ${formatDate(day.date)}.`
-    : next ? `Descanso. La próxima sesión es el ${formatDate(next.date)}.` : 'Elige un día en el plan para programar una sesión.')
-    : Object.keys(zones).length ? 'Toca un músculo para ver sus ejercicios y series.' : 'Las series de trabajo registradas aparecerán en el mapa.';
-  if (map.selected && !zone) detail = planned ? 'Sin trabajo previsto para esta zona.' : 'Sin series de trabajo registradas en este periodo.';
+  let detail = planned ? (day ? t('Previsto para el {date}.', { date: formatDate(day.date) })
+    : next ? t('Descanso. La próxima sesión es el {date}.', { date: formatDate(next.date) }) : t('Elige un día en el plan para programar una sesión.'))
+    : t(Object.keys(zones).length ? 'Toca un músculo para ver sus ejercicios y series.' : 'Las series de trabajo registradas aparecerán en el mapa.');
+  if (map.selected && !zone) detail = t(planned ? 'Sin trabajo previsto para esta zona.' : 'Sin series de trabajo registradas en este periodo.');
   return `<section class="panel map-panel" aria-labelledby="map-title">
     <div class="panel-head"><div><h2 id="map-title">${safe(t('Mapa muscular'))}</h2><p class="small muted">${safe(t(planned ? 'Trabajo programado' : 'Trabajo registrado'))}</p></div></div>
-    <div class="map-controls"><div class="segmented" aria-label="Vista muscular">
+    <div class="map-controls"><div class="segmented" aria-label="${tx('Vista muscular')}">
       <button type="button" data-action="map-mode" data-mode="worked" aria-pressed="${!planned}">${safe(t('Hecho'))}</button>
       <button type="button" data-action="map-mode" data-mode="planned" aria-pressed="${planned}">${safe(t('Plan'))}</button>
-    </div><select class="map-date" id="map-range" aria-label="Periodo del mapa muscular">
+    </div><select class="map-date" id="map-range" aria-label="${tx('Periodo del mapa muscular')}">
       ${option('today', 'Hoy', map.range)}${planned ? option('tomorrow', 'Mañana', map.range) + option('next', 'Próxima sesión', map.range) : option('week', 'Esta semana', map.range)}${map.range === 'date' ? option('date', formatDate(planDate, { day: 'numeric', month: 'short' }), map.range) : ''}
     </select></div>
-    <div class="figures"><figure>${anatomy('front', zones, map.selected, state, model.profile.setup?.sex)}<figcaption>${safe(t('Frente'))}</figcaption></figure><figure>${anatomy('back', zones, map.selected, state, model.profile.setup?.sex)}<figcaption>${safe(t('Espalda'))}</figcaption></figure></div>
-    <div class="legend"><span><i class="swatch ${state}"></i>Trabajo directo</span><span><i class="swatch ${state} secondary"></i>Trabajo secundario</span></div>
-    <div class="map-detail" aria-live="polite">${map.selected ? `<h3>${safe(t(MUSCLES[map.selected]))}</h3>` : ''}
-      ${zone ? `<ul class="simple-list">${Object.entries(zone.exercises).map(([id, amount]) => `<li class="row small"><span>${safe(EXERCISES[id].name)}</span><span class="muted">${count(amount.direct || amount.secondary, amount.direct ? 'serie directa' : 'serie secundaria', amount.direct ? 'series directas' : 'series secundarias')}</span></li>`).join('')}</ul>` : `<p class="small muted">${safe(detail)}</p>`}
+    ${atlas(model, zones, state, map.selected)}
+    <div class="map-detail" aria-live="polite">${map.selected ? `<h3>${tx(`Músculo: ${MUSCLES[map.selected]}`).replace(/^Músculo: /, '')}</h3>` : ''}
+      ${zone ? `<ul class="simple-list">${Object.entries(zone.exercises).map(([id, amount]) => `<li class="row small"><span>${tx(EXERCISES[id].name)}</span><span class="muted">${count(amount.direct || amount.secondary, amount.direct ? 'serie directa' : 'serie secundaria', amount.direct ? 'series directas' : 'series secundarias')}</span></li>`).join('')}</ul>` : `<p class="small muted">${safe(detail)}</p>`}
     </div></section>`;
 }
 
 function routineList(model) {
   return model.routines.length ? `<ul class="routine-list simple-list">${model.routines.map(routine => `<li class="row">
-    <div><h3>${safe(routine.data.title)}</h3><details class="small muted"><summary>${count(routine.data.entries.length, 'ejercicio')}</summary><ol>${routine.data.entries.map(entry => `<li>${safe(EXERCISES[entry.exerciseId]?.name ?? entry.exerciseId)}${entry.target ? ` · ${entry.target.sets} × ${entry.target.min}–${entry.target.max}` : ''}${entry.target?.note ? `<br>${safe(entry.target.note)}` : ''}</li>`).join('')}</ol></details></div>
-    <div class="actions">${button('Usar', 'routine-start', { variant: 'soft', attrs: `data-id="${routine.id}"` })}${button('Editar rutina', 'routine-edit', { variant: 'outline', symbol: 'pencil', iconOnly: true, attrs: `data-id="${routine.id}"` })}</div>
-    </li>`).join('')}</ul>` : '<p class="empty">Guarda una sesión como rutina para repetirla con sus ejercicios y rangos.</p>';
+    <div><h3><button type="button" class="routine-link" data-action="routine-view" data-id="${routine.id}">${safe(routine.data.title)}</button></h3><p class="small muted">${count(routine.data.entries.length, 'ejercicio')}</p></div>
+    ${button('Ver rutina', 'routine-view', { variant: 'soft', attrs: `data-id="${routine.id}"` })}
+    </li>`).join('')}</ul>` : `<p class="empty">${tx('Guarda una sesión como rutina para repetirla con sus ejercicios y rangos.')}</p>`;
+}
+
+export function routinePreview(routine, model) {
+  const entries = routine.data.entries.filter(entry => EXERCISES[entry.exerciseId]).map(entry =>
+    ({ ...entry, target: entry.target ?? settings(EXERCISES[entry.exerciseId], model.profile) }));
+  const attrs = `data-id="${routine.id}"`;
+  return `${atlas(model, zonesFor(entries.map(entry => ({ exerciseId: entry.exerciseId, sets: entry.target.sets }))), 'planned', '', 'routine')}
+    <ol class="simple-list">${entries.map(entry => `<li class="row"><div><strong>${tx(EXERCISES[entry.exerciseId].name)}</strong>
+      ${entry.target.note ? `<p class="small muted">${safe(entry.target.note)}</p>` : ''}</div><span>${entry.target.sets} × ${entry.target.min}–${entry.target.max}</span></li>`).join('')}</ol>
+    <div class="dialog-actions">${button('Eliminar rutina', 'remove-record', { variant: 'danger', attrs })}${button('Editar rutina', 'routine-edit', { variant: 'outline', attrs })}
+    ${button('Iniciar sesión de rutina', 'routine-start', { symbol: 'dumbbell', attrs })}</div>`;
 }
 
 function quickLog({ model, session, today, quickId, quickDraft }) {
@@ -126,8 +144,9 @@ function quickLog({ model, session, today, quickId, quickDraft }) {
   const sets = model.series.filter(record => byId.has(record.data.sessionId));
   const blocked = session && session.data.date !== today;
   return `<section class="panel quick-panel" aria-labelledby="quick-title">
-    <div class="panel-head"><div><h2 id="quick-title">${safe(t('Ejercicios anclados'))}</h2>${choices.length ? '' : `<p class="small muted">${safe(t('Tus ejercicios registrados y los de tus rutinas aparecen aquí.'))}</p>`}</div>${button('Buscar ejercicio', 'quick-search', { variant: 'soft', symbol: 'plus' })}</div>
-    ${blocked ? '<p class="week-note">Finaliza la sesión anterior para registrar series de hoy.</p>' : ''}
+    <div class="panel-head"><div><h2 id="quick-title">${tx('Ejercicios frecuentes')}</h2>${choices.length ? '' : `<p class="small muted">${tx('Tus ejercicios registrados y los de tus rutinas aparecen aquí.')}</p>`}</div>
+      <div class="actions">${button('Elegir ejercicios frecuentes', 'frequent', { variant: 'outline', symbol: 'tune', iconOnly: true })}${button('Buscar ejercicio', 'quick-search', { variant: 'soft', symbol: 'plus' })}</div></div>
+    ${blocked ? `<p class="week-note">${tx('Finaliza la sesión anterior para registrar series de hoy.')}</p>` : ''}
     ${choices.length ? `<ul class="quick-list">${choices.map(id => {
       const expanded = quickId === id;
       const entries = sets.filter(record => record.data.exerciseId === id);
@@ -156,45 +175,131 @@ export const MEASUREMENTS = {
   bodyFat: ['Grasa corporal (%)', 0.1, 99.9],
 };
 
-export function progressPage({ model, today, stats }) {
-  const periods = progressPeriods(model, stats, today);
-  const number = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 });
-  const weights = model.measurements.filter(record => record.data.weight != null).map(record => record.data);
-  const last = weights.at(-1);
-  const range = weights.slice(-40);
-  const chart = range.length ? (() => {
+const formatNumber = value => new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 }).format(value);
+
+function weightChart(points) {
+    const range = points.slice(-40);
+    if (!range.length) return '';
+    const last = range.at(-1);
     const dates = range.map(item => Date.parse(item.date));
     const values = range.map(item => item.weight);
-    const min = Math.min(...values) - .5;
+    const min = Math.max(0, Math.min(...values) - .5);
     const max = Math.max(...values) + .5;
     const first = dates[0];
     const span = dates.at(-1) - first;
-    const points = values.map((value, index) => [span ? 43 + 262 * (dates[index] - first) / span : 174, 82 - 65 * (value - min) / (max - min)]);
+    const coordinates = values.map((value, index) => [span ? 43 + 262 * (dates[index] - first) / span : 174, 82 - 65 * (value - min) / (max - min)]);
     return `<svg class="weight-chart" viewBox="0 0 320 94" aria-hidden="true">
       <path d="M43 17h262M43 49.5h262M43 82h262" class="chart-grid"/>
       ${[[max, 17], [(min + max) / 2, 49.5], [min, 82]].map(([value, y]) =>
-        `<text x="38" y="${y}" class="chart-label">${number.format(value)}</text>`).join('')}
-      <polyline points="${points.map(point => point.join(',')).join(' ')}" class="chart-line"/>
-      ${points.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" />`).join('')}</svg>
+        `<text x="38" y="${y}" class="chart-label">${formatNumber(value)}</text>`).join('')}
+      <polyline points="${coordinates.map(point => point.join(',')).join(' ')}" class="chart-line"/>
+      ${coordinates.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" />`).join('')}</svg>
       <div class="chart-dates" dir="ltr"><span>${safe(formatDate(range[0].date, { day: 'numeric', month: 'short' }))}</span>${span ? `<span>${safe(formatDate(last.date, { day: 'numeric', month: 'short' }))}</span>` : ''}</div>`;
-  })() : '';
+}
+
+function trainingProgress(label, done, target) {
+  return target ? `<progress max="${target}" value="${Math.min(target, done)}" aria-label="${safe(label)}"></progress>` : '';
+}
+
+function periodSession(model, session, open) {
+  const { id, data } = session;
+  const result = data.kind === 'gym' ? sessionCompletion(model, session) : null;
+  const completion = result?.percent == null ? '' : `${formatNumber(result.percent)}%`;
+  const summary = result ? (completion || t('Sin meta de series')) : activityDetails(data);
+  return `<details class="progress-session" data-history="${id}"${open ? ' open' : ''}><summary><span>${titleOfSession(data)}</span><strong>${safe(summary)}</strong></summary>
+    <div class="progress-session-body">${result ? `
+      ${trainingProgress(t('Series de la sesión'), result.completed, result.target)}
+      ${result.entries.length ? `<ul class="simple-list progress-exercises">${result.entries.map(entry => {
+        const name = t(EXERCISES[entry.exerciseId]?.name ?? entry.exerciseId);
+        const percent = entry.target ? Math.min(100, Math.round(entry.done * 100 / entry.target)) : null;
+        const sets = entry.target ? t('{done} de {target} series', { done: entry.done, target: entry.target }) : count(entry.done, 'serie');
+        return `<li><div class="row"><button type="button" class="routine-link" data-action="exercise-trend" data-id="${entry.exerciseId}">${safe(name)}</button>
+          <span class="small muted">${safe(sets)}${percent === null ? '' : ` · ${formatNumber(percent)}%`}</span></div>
+          ${trainingProgress(name, entry.done, entry.target)}
+          ${!entry.done ? `<p class="small muted">${tx(data.endedAt ? 'Sin series de trabajo registradas' : 'Pendiente')}</p>` : ''}
+          ${setRows(entry.sets, model.profile.units)}</li>`;
+      }).join('')}</ul>` : `<p class="empty">${tx('Esta sesión todavía no tiene ejercicios.')}</p>`}
+      ` : `<p>${safe(activityDetails(data))}</p>`}
+      ${sessionHistoryActions(session)}
+    </div></details>`;
+}
+
+function periodDetail(period, kind, view) {
+  const { model, today, plan, openHistory } = view;
+  return `<section class="panel period-detail" id="period-detail" tabindex="-1" aria-labelledby="period-title"><div class="panel-head"><h2 id="period-title">${tx(kind === 'week' ? 'Detalle de la semana' : 'Detalle del mes')}</h2>
+    ${button('Cerrar detalle', 'close-period', { variant: 'outline', symbol: 'close', iconOnly: true })}</div>
+    ${period.groups.map(group => {
+      const dates = [];
+      for (let day = group.from; day <= group.to; day = addDays(day, 1)) dates.push(day);
+      const content = `<ul class="period-days">${dates.map(day => {
+        const sessions = group.sessions.filter(record => record.data.date === day);
+        const scheduled = plan.some(record => record.date === day && record.status === 'scheduled');
+        const label = day === today ? t('Hoy') : formatDate(day, { weekday: 'long', day: 'numeric', month: 'short' });
+        return `<li><h3>${safe(label)}</h3>
+          ${sessions.length ? sessions.map(record => periodSession(model, record, openHistory.has(record.id))).join('') :
+            `<p class="small muted">${tx(scheduled ? 'Sesión programada' : day > today ? 'Fecha próxima' : 'Sin actividad registrada')}</p>`}</li>`;
+      }).join('')}</ul>`;
+      if (kind === 'week') return content;
+      const options = { day: 'numeric', month: 'short' };
+      return `<details class="period-week"${group.from <= today && group.to >= today ? ' open' : ''}><summary>
+        <span>${tx('Del {start} al {end}', { start: formatDate(group.from, options), end: formatDate(group.to, options) })}</span>
+        <strong>${group.done}/${group.target} · ${tx('Visitas de gimnasio')}</strong></summary>${content}</details>`;
+    }).join('')}</section>`;
+}
+
+export function exerciseTrend(trend, model) {
+  const units = model.profile.units;
+  const points = trend.points.map(point => ({ ...point, weight: displayWeight(point.weight, units) }));
+  const zones = zonesFor([{ exerciseId: trend.id, sets: 1 }]);
+  return `${atlas(model, zones, 'worked', '', 'trend')}
+    <p class="small muted">${safe(Object.keys(zones).map(id => t(`Músculo: ${MUSCLES[id]}`).replace(/^Músculo: /, '')).join(' · '))}</p>
+    <h3>${tx('Carga máxima por día')} (${units})</h3>
+    ${points.length ? `${weightChart(points)}
+      <p class="small muted">${tx('Cada punto muestra la serie de trabajo con mayor carga del día. Compara también sus repeticiones.')}</p>
+      <ul class="simple-list trend-values">${points.slice().reverse().map(point =>
+        `<li class="row"><span>${safe(formatDate(point.date, { year: 'numeric', day: 'numeric', month: 'short' }))}</span>
+          <strong>${formatNumber(point.weight)} ${units} × ${count(point.reps, 'repetición', 'repeticiones')}</strong></li>`).join('')}</ul>`
+      : `<p class="empty">${tx('Registra una serie de trabajo para ver tu progreso en este ejercicio.')}</p>`}`;
+}
+
+export function progressPage(view) {
+  const { model, today, stats, progressPeriod } = view;
+  const periods = progressPeriods(model, stats, today);
+  const weights = model.measurements.filter(record => record.data.weight != null).map(record => record.data);
+  const last = weights.at(-1);
+  const runGoal = model.profile.setup?.runGoal ?? model.profile.onboarding?.runs ?? 0;
+  const trends = exerciseTrends(model);
   return `<div class="heading"><div><h1>${safe(t('Mi progreso'))}</h1></div>${button('Idioma y perfil', 'profile', { variant: 'soft', symbol: 'user' })}</div>
     <section class="progress-cards" aria-label="${safe(t('Visitas de gimnasio'))}">
-      ${[['Esta semana', periods.week], ['Este mes', periods.month]].map(([heading, { done, target }]) => `<article class="panel">
-        <h2>${safe(t(heading))}</h2><p class="progress-value"><b>${number.format(done)}</b> / ${number.format(target)}</p>
-        <p class="small muted">${safe(t('Visitas de gimnasio'))}</p>
-        ${target ? `<progress max="${target}" value="${Math.min(target, done)}" aria-label="${safe(t(heading))}"></progress>` : ''}
-      </article>`).join('')}
+      ${[['week', 'Esta semana'], ['month', 'Este mes']].map(([key, heading]) => {
+        const { done, target } = periods[key];
+        return `<button type="button" class="panel period-card" data-action="progress-period" data-period="${key}" aria-expanded="${progressPeriod === key}"${progressPeriod === key ? ' aria-controls="period-detail"' : ''}>
+          <span class="period-caption"><strong>${tx(heading)}</strong>${icon('chevron')}</span>
+          <span class="progress-value"><b>${formatNumber(done)}</b> / ${formatNumber(target)}</span>
+          <span class="small muted">${tx('Visitas de gimnasio')}</span>
+          ${trainingProgress(t(heading), done, target)}
+          ${key === 'week' ? `<span class="period-runs">${tx('Corridas')}: ${formatNumber(periods.week.runs)}${runGoal ? ` / ${formatNumber(runGoal)}` : ''}</span>
+            ${trainingProgress(t('Corridas de la semana'), periods.week.runs, runGoal)}` : ''}
+        </button>`;
+      }).join('')}
     </section>
     <p class="progress-caption small muted">${safe(t('Meta de referencia según tu plan actual'))} · ${button('Cómo se calcula', 'method', { variant: 'subtle' })}</p>
+    ${progressPeriod ? periodDetail(periods[progressPeriod], progressPeriod, view) : ''}
+    <section class="panel progress-run"><div class="panel-head"><div><h2>${tx('Carrera')}</h2><p class="small muted">${formatNumber(periods.week.km)} km · ${tx('Esta semana')}</p></div>
+      ${button('Registrar corrida', 'run', { symbol: 'plus' })}</div>
+      <div class="actions">${button('Editar meta de corridas', 'run-goal', { variant: 'outline', symbol: 'tune' })}${button('Sincronizar con Garmin', 'garmin', { variant: 'outline', symbol: 'sync' })}</div></section>
+    <section class="panel trends-panel"><div class="panel-head"><h2>${tx('Ejercicios principales')}</h2></div>
+      ${trends.length ? `<div class="trend-grid">${trends.map(item => `<button type="button" class="trend-card" data-action="exercise-trend" data-id="${item.id}">
+        <strong>${tx(EXERCISES[item.id].name)}</strong><span class="small muted">${item.count ? count(item.count, 'sesión', 'sesiones') : tx('Sin series de trabajo registradas')}</span>${icon('chevron')}</button>`).join('')}</div>`
+        : `<p class="empty">${tx('Agrega ejercicios a una rutina o registra una serie para ver su progreso.')}</p>`}</section>
     <div class="dashboard progress-board">
       <section class="panel"><div class="panel-head"><h2>${safe(t('Peso en el tiempo'))}</h2>${button('Agregar medidas', 'measure', { symbol: 'plus' })}</div>
-      ${last ? `<p class="small muted">${safe(t('Peso más reciente'))}</p><p class="progress-value"><b>${number.format(last.weight)}</b> kg</p>${chart}` : `<p class="empty">${safe(t('Aún no hay pesos registrados.'))}</p>`}</section>
+      ${last ? `<p class="small muted">${safe(t('Peso más reciente'))}</p><p class="progress-value"><b>${formatNumber(last.weight)}</b> kg</p>${weightChart(weights)}` : `<p class="empty">${safe(t('Aún no hay pesos registrados.'))}</p>`}</section>
       <section class="panel"><div class="panel-head"><h2>${safe(t('Registro de medidas'))}</h2></div>
-      ${model.profile.setup?.height ? `<p class="small muted">${safe(t('Altura (cm)'))} · ${number.format(model.profile.setup.height)}</p>` : ''}
+      ${model.profile.setup?.height ? `<p class="small muted">${safe(t('Altura (cm)'))} · ${formatNumber(model.profile.setup.height)}</p>` : ''}
       ${model.measurements.length ? `<ul class="measurement-list">${model.measurements.slice().reverse().map(({ id, data }) => `<li class="quick-item"><div class="row">
         <strong>${safe(formatDate(data.date, { year: 'numeric', day: 'numeric', month: 'short' }))}</strong>${button('Editar medidas', 'measure', { variant: 'outline', symbol: 'pencil', iconOnly: true, attrs: `data-id="${id}"` })}</div>
-        <dl>${Object.entries(MEASUREMENTS).filter(([key]) => data[key] != null).map(([key, [label]]) => `<div><dt>${safe(t(label))}</dt><dd>${number.format(data[key])}</dd></div>`).join('')}</dl>
+        <dl>${Object.entries(MEASUREMENTS).filter(([key]) => data[key] != null).map(([key, [label]]) => `<div><dt>${safe(t(label))}</dt><dd>${formatNumber(data[key])}</dd></div>`).join('')}</dl>
       </li>`).join('')}</ul>` : `<p class="empty">${safe(t('Todas las medidas son opcionales.'))}</p>`}</section>
     </div>`;
 }
@@ -205,26 +310,33 @@ export function todayPage(context) {
   const next = plan.find(day => day.status === 'scheduled');
   const goal = GOALS[model.profile.goal];
   const title = session?.data.title ?? todayPlan?.title ?? 'Empieza cuando quieras';
-  const subtitle = session ? `${count(sessionSets(model, session.id).length, 'serie')} en la sesión actual`
-    : todayPlan ? `${count(todayPlan.exerciseIds.length, 'ejercicio')} · ${model.profile.minutes} min previstos${todayPlan.cardio ? ' · cardio opcional' : ''}`
-      : next ? `Tu próxima sesión es el ${formatDate(next.date)}.` : 'Elige tus días disponibles o registra una sesión libre.';
+  const subtitle = session ? t('{sets} en la sesión actual', { sets: count(sessionSets(model, session.id).length, 'serie') })
+    : todayPlan ? `${count(todayPlan.exerciseIds.length, 'ejercicio')} · ${t('{n} min previstos', { n: model.profile.minutes })}${todayPlan.cardio ? ` · ${t('Cardio opcional')}` : ''}`
+      : next ? t('Tu próxima sesión es el {date}.', { date: formatDate(next.date) }) : t('Elige tus días disponibles o registra una sesión libre.');
   return `<div class="heading"><div><h1>${safe(t('Hoy'))}</h1><p>${safe(formatDate(today))}</p></div><a class="chip" href="#plan">${icon('bolt')}${safe(t(goal.label))}</a></div>
-    <div class="dashboard today-grid">${quickLog(context)}<section class="panel hero" aria-label="Entrenamiento de hoy">
-    <div class="hero-content"><div class="hero-date">${icon('dumbbell')}${safe(t(session ? 'Sesión en curso' : 'Mi entrenamiento'))}</div><h2>${safe(session && session.data.title !== 'Registro rápido' ? title : t(title))}</h2><p>${safe(subtitle)}</p></div>
+    <div class="dashboard today-grid">${quickLog(context)}<section class="panel hero" aria-label="${tx('Entrenamiento de hoy')}">
+    <div class="hero-content"><div class="hero-date">${icon('dumbbell')}${tx(session ? 'Sesión en curso' : 'Mi entrenamiento')}</div><h2>${session ? titleOfSession(session.data) : todayPlan ? titleOfPlan(todayPlan) : tx(title)}</h2><p>${safe(subtitle)}</p></div>
     <div class="hero-actions">${session ? `<a class="btn light" href="#sesion">${icon('dumbbell')}${safe(t('Continuar sesión'))}</a>`
       : button(todayPlan ? 'Empezar sesión' : 'Sesión libre', todayPlan ? 'plan-start' : 'free-start', { variant: 'light', symbol: todayPlan ? 'dumbbell' : 'plus', attrs: `data-date="${today}"` })}
       ${todayPlan && !session ? button('Sesión libre', 'free-start', { variant: 'ghost-light' }) : ''}
-      ${button('Cardio o deporte', 'cardio', { variant: 'ghost-light', symbol: 'clock', attrs: todayPlan?.cardio ? `data-mode="${todayPlan.cardio.mode}" data-minutes="${todayPlan.cardio.minutes}"` : '' })}</div>
-    </section><section class="panel"><div class="panel-head"><div><h2>${safe(t('Esta semana'))}</h2><p class="small muted">${stats.current.length} de ${stats.desired} días de gimnasio</p></div><a class="btn soft" href="#plan">${safe(t('Ver plan'))}${icon('chevron')}</a></div>
-    ${weekStrip(plan, today, '')}<p class="week-note">${stats.habitual === null ? 'Frecuencia inicial según tus días disponibles.' : `Tu ritmo reciente es de ${count(stats.habitual, 'día')} por semana.`}</p>
+      ${button('Registrar corrida', 'run', { variant: 'ghost-light', symbol: 'clock' })}
+      ${button('Cardio o deporte', 'cardio', { variant: 'ghost-light', attrs: todayPlan?.cardio ? `data-mode="${todayPlan.cardio.mode}" data-minutes="${todayPlan.cardio.minutes}"` : '' })}</div>
+    </section><section class="panel"><div class="panel-head"><div><h2>${tx('Esta semana')}</h2><p class="small muted">${tx('{done} de {target} días de gimnasio', { done: stats.current.length, target: stats.desired })}</p></div><a class="btn soft" href="#plan">${tx('Ver plan')}${icon('chevron')}</a></div>
+    ${weekStrip(plan, today, '')}<p class="week-note">${stats.habitual === null ? tx('Frecuencia inicial según tus días disponibles.') : tx('Ritmo habitual: {days} por semana', { days: count(stats.habitual, 'día') })}</p>
     ${activity.runs || activity.sports ? `<p class="week-note">${activity.runs ? `${count(activity.runs, 'corrida')}${activity.km ? ` · ${distance(activity.km)} km` : ''}` : ''}${activity.runs && activity.sports ? ' · ' : ''}${activity.sports ? count(activity.sports, 'sesión de otros deportes', 'sesiones de otros deportes') : ''}</p>` : ''}</section>
     ${mapPanel(context)}
-    <section class="panel"><div class="panel-head"><div><h2>${safe(t('Recuperación'))}</h2><p class="small muted">${recovery.light ? 'Para hoy, Serie sugiere una sesión más ligera.' : recovery.checked ? 'Estado de hoy registrado.' : 'Registra cómo dormiste, comiste y cómo te sientes.'}</p></div>${button(recovery.checked ? 'Editar' : 'Registrar', 'recovery', { variant: 'soft' })}</div>
-    ${recovery.factors.length ? `<p class="small muted">${safe(recovery.factors.join(' · '))}</p>` : ''}</section>
+    <section class="panel"><div class="panel-head"><div><h2>${tx('Recuperación')}</h2><p class="small muted">${tx(recovery.light ? 'Para hoy, Serie sugiere una sesión más ligera.' : recovery.checked ? 'Estado de hoy registrado.' : 'Registra cómo dormiste, comiste y cómo te sientes.')}</p></div>${button(recovery.checked ? 'Editar' : 'Registrar', 'recovery', { variant: 'soft' })}</div>
+    ${recovery.factors.length ? `<p class="small muted">${recovery.factors.map(factor => tx(factor)).join(' · ')}</p>` : ''}</section>
     <section class="panel"><div class="panel-head"><h2>${safe(t('Mis rutinas'))}</h2><div class="actions">${button('Importar rutinas', 'routine-import', { variant: 'subtle' })}${button('Nueva rutina', 'routine-new', { variant: 'subtle', symbol: 'plus' })}</div></div>${routineList(model)}</section></div>`;
 }
 
-const distance = value => new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 }).format(value);
+const distance = formatNumber;
+
+function duration(minutes) {
+  const time = Math.round(minutes * 60);
+  const extra = time % 60;
+  return extra ? t('{minutes} min {seconds} s', { minutes: Math.floor(time / 60), seconds: extra }) : `${Math.floor(time / 60)} min`;
+}
 
 function pace(minutes, kilometers) {
   const seconds = Math.round(minutes * 60 / kilometers);
@@ -232,52 +344,67 @@ function pace(minutes, kilometers) {
 }
 
 function activityDetails(data) {
-  const pieces = [`${data.minutes} min`];
+  const pieces = [duration(data.minutes)];
   if (data.distance > 0) pieces.push(`${distance(data.distance)} km`);
   if (data.mode === 'run' && data.distance > 0) pieces.push(pace(data.minutes, data.distance));
-  if (exertionLoad(data) !== null) pieces.push(`esfuerzo ${data.effort}/10`);
+  if (exertionLoad(data) !== null) pieces.push(t('esfuerzo {n}/10', { n: data.effort }));
   if (data.source) pieces.push(data.source === 'strava' ? 'Strava' : 'Garmin');
   return pieces.join(' · ');
 }
+
+function titleOfSession(data) {
+  if (data.kind === 'cardio' || ['Sesión libre', 'Registro rápido', 'Entrenamiento de fuerza'].includes(data.title)) return tx(data.title);
+  const focus = data.title.split(' y ').map(part => Object.keys(MUSCLES).find(id => MUSCLES[id] === part));
+  if (focus.every(Boolean) && focus.length <= 2) return titleOfPlan({ focus });
+  return safe(data.title);
+}
+
+export function planTitle(day) {
+  if (day?.custom) return day.title;
+  if (day?.focus?.length) return new Intl.ListFormat(currentLocale(), { type: 'conjunction' }).format(day.focus.map(id => muscleName(id)));
+  return t(day?.title ?? 'Descanso');
+}
+
+function muscleName(id) { return t(`Músculo: ${MUSCLES[id]}`).replace(/^Músculo: /, ''); }
+function titleOfPlan(day) { return safe(planTitle(day)); }
 
 function planOutput(context) {
   const { model, plan, today, planDate, session } = context;
   const date = planDate;
   const day = plan.find(value => value.date === date);
   const next = plan.find(value => value.status === 'scheduled' && value.date > date);
-  const title = day?.title ?? 'Descanso';
-  return `<div class="day-output"><div class="panel-head"><div><p class="small muted">${safe(formatDate(date))}</p><h2>${safe(title)}</h2></div>${day?.status === 'scheduled' ? `<span class="chip neutral">${model.profile.minutes} min</span>` : ''}</div>
-    ${day?.status === 'scheduled' ? `<p class="small muted">${safe(day.reason)}</p><ul class="exercise-list">${day.exerciseIds.map(id => {
+  return `<div class="day-output"><div class="panel-head"><div><p class="small muted">${safe(formatDate(date))}</p><h2>${titleOfPlan(day)}</h2></div>${day?.status === 'scheduled' ? `<span class="chip neutral">${model.profile.minutes} min</span>` : ''}</div>
+    ${day?.status === 'scheduled' ? `<p class="small muted">${tx(day.reason, { factor: t(day.factor ?? '') })}</p><ul class="exercise-list">${day.exerciseIds.map(id => {
       const ex = EXERCISES[id];
       const range = planSettings(ex, model.profile, day);
       return `<li class="row"><span>${safe(t(ex.name))}</span><span class="small muted">${range.sets} × ${range.min}–${range.max}</span></li>`;
-    }).join('')}</ul>${day.cardio ? `<p class="week-note">Cardio opcional · ${safe(cardioLabel(day.cardio.mode))} · ${day.cardio.minutes} min</p>` : ''}`
-      : day?.status === 'done' ? '<p class="small muted">Las series de esta visita están en el historial.</p>'
-        : next ? `<p class="small muted">Próximo entrenamiento el ${safe(formatDate(next.date))}.</p>` : '<p class="small muted">Programa ejercicios para este día desde el plan.</p>'}
+    }).join('')}</ul>${day.cardio ? `<p class="week-note">${tx('Cardio opcional')} · ${tx(cardioLabel(day.cardio.mode))} · ${day.cardio.minutes} min</p>` : ''}`
+      : day?.status === 'done' ? `<p class="small muted">${tx('Las series de esta visita están en el historial.')}</p>`
+        : `<p class="small muted">${next ? tx('Próximo entrenamiento el {date}.', { date: formatDate(next.date) }) : tx('Programa ejercicios para este día desde el plan.')}</p>`}
     <div class="actions">${day?.status === 'scheduled' && date === today && !session ? button('Empezar sesión', 'plan-start', { symbol: 'dumbbell', attrs: `data-date="${date}"` }) : ''}
     ${date >= today && day?.status !== 'done' ? button(day?.status === 'scheduled' ? 'Editar o mover' : 'Planear este día', 'plan-edit', { variant: 'outline', symbol: 'pencil', attrs: `data-date="${date}"` }) : ''}
-    ${day?.status === 'done' ? `<a class="btn outline" href="#historial">${icon('history')}Ver historial</a>` : ''}</div></div>`;
+    ${day?.status === 'done' ? `<a class="btn outline" href="#historial">${icon('history')}${tx('Ver historial')}</a>` : ''}</div></div>`;
 }
 
 export function planPage(context) {
   const { model, plan, stats, activity, today, planDate } = context;
   const goal = GOALS[model.profile.goal];
   const tomorrow = addDays(today, 1);
-  return `<div class="heading"><div><h1>${safe(t('Plan semanal'))}</h1><p>${stats.current.length} de ${stats.desired} días de gimnasio registrados</p></div>${button('Ajustar plan', 'preferences', { variant: 'soft', symbol: 'tune' })}</div>
-  <div class="dashboard"><div class="column"><section class="panel"><div class="panel-head"><div><h2>Tu semana</h2><p class="small muted">${stats.habitual === null ? 'Frecuencia inicial según tus días disponibles' : `Ritmo habitual · ${count(stats.habitual, 'día')} por semana`}</p></div></div>
+  return `<div class="heading"><div><h1>${tx('Plan semanal')}</h1><p>${tx('{done} de {target} días de gimnasio registrados', { done: stats.current.length, target: stats.desired })}</p></div>${button('Ajustar plan', 'preferences', { variant: 'soft', symbol: 'tune' })}</div>
+  <div class="dashboard"><div class="column"><section class="panel"><div class="panel-head"><div><h2>${tx('Tu semana')}</h2><p class="small muted">${stats.habitual === null ? tx('Frecuencia inicial según tus días disponibles.') : tx('Ritmo habitual: {days} por semana', { days: count(stats.habitual, 'día') })}</p></div></div>
   ${weekStrip(plan, today, planDate)}<div class="actions">${button('Hoy', 'pick-day', { variant: 'subtle', attrs: `data-date="${today}"` })}${button('Mañana', 'pick-day', { variant: 'subtle', attrs: `data-date="${tomorrow}"` })}</div>${planOutput(context)}</section>
-  <section class="panel"><div class="panel-head"><h2>${safe(t(goal.label))}</h2>${button('Cómo se calcula', 'method', { variant: 'subtle' })}</div><div class="goal-callout"><p>${safe(t(goal.copy))}${model.profile.goal === 'athletic' ? ` Prioridad actual: ${safe(athleticLabel(model.profile.athletic).toLowerCase())}.` : ''}</p></div>
+  <section class="panel"><div class="panel-head"><h2>${tx(goal.label)}</h2>${button('Cómo se calcula', 'method', { variant: 'subtle' })}</div><div class="goal-callout"><p>${tx(goal.copy)}${model.profile.goal === 'athletic' ? ` ${tx('Prioridad actual: {focus}.', { focus: t(athleticLabel(model.profile.athletic)) })}` : ''}</p></div>
   <div class="actions section-actions">${button(model.profile.onboarding ? 'Editar encuesta' : 'Completar encuesta inicial', 'intro', { variant: 'outline' })}</div></section>
-  <section class="panel"><div class="panel-head"><h2>Actividad de la semana</h2></div><ul class="simple-list"><li class="row"><span>Corridas</span><strong>${activity.runs}${activity.km ? ` · ${distance(activity.km)} km` : ''}</strong></li>
-    ${activity.expectedRuns === null ? '' : `<li class="row"><span>${activity.habitualRuns === null ? 'Corridas indicadas en la encuesta' : 'Corridas habituales'}</span><strong>${activity.expectedRuns}</strong></li>`}
-    ${activity.expectedKm > 0 ? `<li class="row"><span>Kilometraje de referencia semanal</span><strong>${distance(activity.expectedKm)} km</strong></li>` : ''}
-    <li class="row"><span>Otros deportes</span><strong>${activity.sports}</strong></li>
-    ${activity.effortCount ? `<li class="row"><span>Carga con esfuerzo registrado</span><strong>${activity.points} puntos</strong></li>` : ''}</ul></section></div>
+  <section class="panel"><div class="panel-head"><h2>${tx('Actividad de la semana')}</h2></div><ul class="simple-list"><li class="row"><span>${tx('Corridas')}</span><strong>${activity.runs}${activity.km ? ` · ${distance(activity.km)} km` : ''}</strong></li>
+    ${activity.expectedRuns === null ? '' : `<li class="row"><span>${tx(activity.habitualRuns === null ? 'Corridas indicadas en la encuesta' : 'Corridas habituales')}</span><strong>${activity.expectedRuns}</strong></li>`}
+    ${activity.expectedKm > 0 ? `<li class="row"><span>${tx('Kilometraje de referencia semanal')}</span><strong>${distance(activity.expectedKm)} km</strong></li>` : ''}
+    <li class="row"><span>${tx('Otros deportes')}</span><strong>${activity.sports}</strong></li>
+    ${activity.effortCount ? `<li class="row"><span>${tx('Carga con esfuerzo registrado')}</span><strong>${tx('{n} puntos', { n: activity.points })}</strong></li>` : ''}</ul></section></div>
   ${mapPanel(context)}</div>`;
 }
 
 function setRows(sets, units) {
-  return sets.length ? `<div class="set-list">${sets.map(({ id, data }, index) => `<div class="set-row row"><div><span class="set-value">${index + 1}. ${displayWeight(data.weight, units)} ${units} × ${data.reps}</span> <span class="small muted">${data.warmup ? 'Calentamiento' : data.rir === null ? '' : `${data.rir === 5 ? '5+' : data.rir} en reserva`}</span></div>
+  return sets.length ? `<div class="set-list">${sets.map(({ id, data }, index) => `<div class="set-row row"><div><span class="set-value">${index + 1}. ${displayWeight(data.weight, units)} ${units} × ${data.reps}</span> <span class="small muted">${data.warmup ? tx('Calentamiento') : data.rir == null ? '' : tx('{n} en reserva', { n: data.rir === 5 ? '5+' : data.rir })}</span></div>
     ${button('Editar serie', 'set-edit', { variant: 'outline', symbol: 'pencil', iconOnly: true, attrs: `data-id="${id}"` })}</div>`).join('')}</div>` : '';
 }
 
@@ -288,7 +415,7 @@ function exerciseCard(context, entry, index, sets) {
   const target = { ...settings(exercise, model.profile), ...entry.target };
   const previous = exerciseHistory(model, exercise.id, session.id)[0];
   const prior = previous?.sets.at(-1);
-  const previousLine = prior ? `Última vez: ${displayWeight(prior.weight, units)} ${units} × ${prior.reps}` : `Meta inicial: ${target.sets} × ${target.min}–${target.max}`;
+  const previousLine = prior ? t('Última vez: {set}', { set: `${displayWeight(prior.weight, units)} ${units} × ${prior.reps}` }) : t('Meta inicial: {set}', { set: `${target.sets} × ${target.min}–${target.max}` });
   const open = entry.id === expandedEntry;
   let suggestion = open ? progression(model, exercise, target, session.id) : null;
   if (suggestion && recovery.light && ['load', 'reps'].includes(suggestion.kind)) suggestion = {
@@ -298,25 +425,37 @@ function exerciseCard(context, entry, index, sets) {
   const draft = drafts.get(entry.id) ?? { weight: last ? displayWeight(last.weight, units) : exercise.equipment === 'body' ? 0 : '', reps: last?.reps ?? target.min, warmup: 'work' };
   return `<article class="exercise"><div class="row"><button type="button" class="exercise-title" data-action="entry-toggle" data-id="${entry.id}" aria-expanded="${open}">${icon('dumbbell')}<span class="exercise-name">${safe(t(exercise.name))}</span><span class="count">${count(sets.length, 'serie')}</span>${icon(open ? 'up' : 'down')}</button><div class="step-controls">
     ${button('Subir ejercicio', 'entry-move', { variant: 'outline', symbol: 'up', iconOnly: true, disabled: index === 0, attrs: `data-id="${entry.id}" data-direction="-1"` })}${button('Bajar ejercicio', 'entry-move', { variant: 'outline', symbol: 'down', iconOnly: true, disabled: index === session.data.entries.length - 1, attrs: `data-id="${entry.id}" data-direction="1"` })}</div></div>
-    ${open ? `<div class="exercise-body"><div class="entry-meta"><span>${safe(previousLine)} · ${exercise.equipment === 'dumbbell' ? 'peso por mancuerna' : exercise.equipment === 'body' ? 'carga añadida' : EQUIPMENT[exercise.equipment]}</span>${button('Editar objetivo', 'target-edit', { variant: 'subtle', attrs: `data-id="${entry.id}"` })}</div>
+    ${open ? `<div class="exercise-body"><div class="entry-meta"><span>${safe(previousLine)} · ${tx(exercise.equipment === 'dumbbell' ? 'peso por mancuerna' : exercise.equipment === 'body' ? 'carga añadida' : EQUIPMENT[exercise.equipment])}</span>${button('Editar objetivo', 'target-edit', { variant: 'subtle', attrs: `data-id="${entry.id}"` })}</div>
     ${target.note ? `<p class="small muted">${safe(target.note)}</p>` : ''}
     <div class="suggestion"><div class="row"><strong>${safe(t(suggestion.label))}</strong>${suggestion.weight !== null && suggestion.kind !== 'hold' ? button('Usar sugerencia', 'apply-target', { variant: 'soft', attrs: `data-id="${entry.id}"` }) : ''}</div><p>${safe(t(suggestion.reason))}</p></div>
-    <form class="set-form" data-form="set" data-entry="${entry.id}"><label class="field">Peso (${units})<input name="weight" type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" value="${safe(draft.weight)}" required></label>
-    <label class="field">Reps<input name="reps" type="number" inputmode="numeric" min="1" max="500" value="${safe(draft.reps)}" required></label><label class="field">Serie<select name="warmup">${option('work', 'Trabajo', draft.warmup)}${option('warmup', 'Calentamiento', draft.warmup)}</select></label>
-    <button class="btn" type="submit">${icon('check')}Registrar serie</button></form>
+    <form class="set-form" data-form="set" data-entry="${entry.id}"><label class="field">${tx('Peso ({unit})', { unit: units })}<input name="weight" type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" value="${safe(draft.weight)}" required></label>
+    <label class="field">${tx('Reps')}<input name="reps" type="number" inputmode="numeric" min="1" max="500" value="${safe(draft.reps)}" required></label><label class="field">${tx('Serie')}<select name="warmup">${option('work', 'Trabajo', draft.warmup)}${option('warmup', 'Calentamiento', draft.warmup)}</select></label>
+    <button class="btn" type="submit">${icon('check')}${tx('Registrar serie')}</button></form>
     ${setRows(sets, units)}</div>` : ''}</article>`;
 }
 
 export function sessionPage(context) {
   const { model, session } = context;
-  if (!session) return '<section class="panel"><h1>Sesión</h1><p class="empty">Abre una sesión desde Hoy para empezar.</p><a class="btn" href="#hoy">Ir a Hoy</a></section>';
+  if (!session) return `<section class="panel"><h1>${tx('Sesión')}</h1><p class="empty">${tx('Abre una sesión desde Hoy para empezar.')}</p><a class="btn" href="#hoy">${tx('Ir a Hoy')}</a></section>`;
   const entries = session.data.entries;
   const sets = sessionSets(model, session.id);
-  return `<div class="session-layout"><div class="heading"><div><h1>${safe(session.data.title)}</h1><p>${count(sets.length, 'serie')} · ${safe(formatDate(session.data.date))}</p></div>${button('Finalizar', 'finish', { symbol: 'check' })}</div>
+  return `<div class="session-layout"><div class="heading"><div><h1>${titleOfSession(session.data)}</h1><p>${count(sets.length, 'serie')} · ${safe(formatDate(session.data.date))}</p></div>${button('Finalizar', 'finish', { symbol: 'check' })}</div>
     ${entries.length ? entries.map((entry, index) => exerciseCard(context, entry, index, sets.filter(set => set.data.entryId === entry.id))).join('')
-      : '<div class="session-banner">Agrega un ejercicio para registrar tu primera serie.</div>'}
+      : `<div class="session-banner">${tx('Agrega un ejercicio para registrar tu primera serie.')}</div>`}
     <div class="session-footer">${button('Agregar ejercicio', 'exercise-add', { symbol: 'plus', disabled: entries.length >= 30 })}${button('Guardar como rutina', 'routine-save', { variant: 'outline', disabled: !entries.length, attrs: `data-id="${session.id}"` })}</div>
     </div>`;
+}
+
+function sessionHistoryActions(record) {
+  const { id, data } = record;
+  const attrs = `data-id="${id}"`;
+  if (!data.endedAt) return `<div class="actions section-actions"><a class="btn outline" href="#sesion">${tx('Continuar sesión')}</a></div>`;
+  return `<div class="actions section-actions">
+    ${data.kind === 'gym' && data.entries.length ? `${button('Repetir sesión', 'repeat-session', { variant: 'soft', attrs })}${button('Guardar como rutina', 'routine-save', { variant: 'outline', attrs })}
+      ${button('Preparar para Strava', 'strava-draft', { variant: 'outline', attrs })}` : ''}
+    ${button('Editar actividad', 'activity-edit', { variant: 'outline', attrs })}
+    ${button('Eliminar actividad', 'remove-record', { variant: 'danger', attrs })}
+  </div>`;
 }
 
 export function historyPage(context) {
@@ -325,14 +464,15 @@ export function historyPage(context) {
   const exerciseIds = [...new Set(model.series.map(set => set.data.exerciseId))];
   const filter = historyFilter;
   const records = model.sessions.filter(({ id, data }) => filter ? model.series.some(set => set.data.sessionId === id && set.data.exerciseId === filter) : data.kind === 'cardio' || sessionSets(model, id).length);
-  return `<div class="session-layout"><div class="heading"><div><h1>${safe(t('Historial'))}</h1><p>${safe(t('Revisa las sesiones y vuelve a usar tus ejercicios.'))}</p></div>${button('Strava y Garmin', 'sources', { variant: 'soft' })}</div><section class="panel">
-    <div class="filters"><label class="field">Ejercicio<select id="history-filter" aria-label="Ejercicio">${option('', 'Todos los ejercicios', filter)}${exerciseIds.map(id => option(id, EXERCISES[id].name, filter)).join('')}</select></label></div>
+  return `<div class="session-layout"><div class="heading"><div><h1>${tx('Historial')}</h1><p>${tx('Revisa las sesiones y vuelve a usar tus ejercicios.')}</p></div><div class="actions">
+    ${button('Sincronizar con Garmin', 'garmin', { variant: 'soft' })}${button('Strava y Garmin', 'sources', { variant: 'outline' })}${button('Eliminados', 'trash', { variant: 'outline' })}</div></div><section class="panel">
+    <div class="filters"><label class="field">${tx('Ejercicio')}<select id="history-filter" aria-label="${tx('Ejercicio')}">${option('', 'Todos los ejercicios', filter)}${exerciseIds.map(id => option(id, EXERCISES[id].name, filter)).join('')}</select></label></div>
     <div class="history-list">${records.length ? records.map(({ id, data }) => {
       const sets = sessionSets(model, id).filter(set => !filter || filter === set.data.exerciseId);
-      return `<details class="history-item" data-history="${id}"${openHistory.has(id) ? ' open' : ''}><summary><span class="history-title">${safe(data.title)}</span><span class="history-meta">${safe(formatDate(data.date))} · ${data.kind === 'cardio' ? safe(activityDetails(data)) : count(sets.length, 'serie')}</span></summary><div class="history-body">
-      ${data.kind === 'cardio' ? `<p>${data.inGym ? 'Realizado en gimnasio' : 'Realizado fuera del gimnasio'}</p>` : data.entries.filter(entry => !filter || filter === entry.exerciseId).map(entry => `<div class="stack"><h3>${safe(t(EXERCISES[entry.exerciseId].name))}</h3>${setRows(sets.filter(set => set.data.entryId === entry.id), units)}</div>`).join('')}
-      ${data.kind === 'gym' && data.entries.length ? `<div class="actions section-actions">${button('Repetir sesión', 'repeat-session', { variant: 'soft', attrs: `data-id="${id}"` })}${button('Guardar como rutina', 'routine-save', { variant: 'outline', attrs: `data-id="${id}"` })}${data.endedAt ? button('Preparar para Strava', 'strava-draft', { variant: 'outline', attrs: `data-id="${id}"` }) : ''}</div>` : ''}</div></details>`;
-    }).join('') : '<p class="empty">Tu historial aparecerá al registrar un entrenamiento.</p>'}</div></section></div>`;
+      return `<details class="history-item" data-history="${id}"${openHistory.has(id) ? ' open' : ''}><summary><span class="history-title">${titleOfSession(data)}</span><span class="history-meta">${safe(formatDate(data.date))} · ${data.kind === 'cardio' ? safe(activityDetails(data)) : count(sets.length, 'serie')}</span></summary><div class="history-body">
+      ${data.kind === 'cardio' ? `<p>${tx(data.inGym ? 'Realizado en gimnasio' : 'Realizado fuera del gimnasio')}</p>` : data.entries.filter(entry => !filter || filter === entry.exerciseId).map(entry => `<div class="stack"><h3>${tx(EXERCISES[entry.exerciseId]?.name ?? entry.exerciseId)}</h3>${setRows(sets.filter(set => set.data.entryId === entry.id), units)}</div>`).join('')}
+      ${sessionHistoryActions({ id, data })}</div></details>`;
+    }).join('') : `<p class="empty">${tx('Tu historial aparecerá al registrar un entrenamiento.')}</p>`}</div></section></div>`;
 }
 
 export function checks(name, options, values, filter = Object.keys(options)) {
@@ -341,7 +481,7 @@ export function checks(name, options, values, filter = Object.keys(options)) {
 
 export function exerciseChoices(values = [], buttonMode = false) {
   return `<label class="field">${safe(t('Buscar ejercicio'))}<input id="exercise-search" type="search" autocomplete="off"></label>
-  <div class="catalog" aria-label="Ejercicios">${Object.values(EXERCISES).map(exercise => {
+  <div class="catalog" aria-label="${tx('Ejercicios')}">${Object.values(EXERCISES).map(exercise => {
     const attrs = `data-search="${safe(`${exercise.name} ${t(exercise.name)} ${EQUIPMENT[exercise.equipment]} ${t(EQUIPMENT[exercise.equipment])}`)}"`;
     return buttonMode ? `<button class="btn outline" type="button" data-action="${buttonMode === 'quick' ? 'quick-pick' : 'exercise-pick'}" data-id="${exercise.id}" ${attrs}><span>${safe(t(exercise.name))}<br><small class="muted">${safe(t(EQUIPMENT[exercise.equipment]))}</small></span>${icon('plus')}</button>`
       : `<label class="checkbox" ${attrs}><input name="exercises" value="${exercise.id}" type="checkbox"${mark(values.includes(exercise.id))}><span>${safe(t(exercise.name))}</span></label>`;

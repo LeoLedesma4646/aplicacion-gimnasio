@@ -1,3 +1,6 @@
+import { UI_COPY } from './ui-copy.mjs';
+import { UI_LOCALES } from './ui-locales.mjs';
+
 export const LANGUAGES = {
   es: 'Español', en: 'English', 'zh-Hans': '简体中文', hi: 'हिन्दी', ar: 'العربية',
   fr: 'Français', bn: 'বাংলা', pt: 'Português', id: 'Bahasa Indonesia', ur: 'اردو',
@@ -180,6 +183,10 @@ export function setLanguage(value) {
 export function currentLocale() { return language === 'es' ? 'es-PE' : language; }
 
 export function t(key, values = {}) {
-  const phrase = Object.hasOwn(rows, key) ? rows[key][codes.indexOf(language) - 1] || key : key;
+  const previous = Object.hasOwn(rows, key) ? rows[key] : [];
+  const extra = Object.hasOwn(UI_COPY, key) ? UI_COPY[key] : {};
+  const localized = Object.hasOwn(UI_LOCALES, key) ? UI_LOCALES[key][language] : '';
+  const phrase = language === 'es' ? key : extra[language] || localized || previous[codes.indexOf(language) - 1] || extra.en || previous[0] || key;
   return String(phrase).replace(/\{([a-z]+)\}/g, (original, name) => Object.hasOwn(values, name) ? values[name] : original);
 }
+

@@ -39,10 +39,12 @@ function latestFirst(a, b) { return (b.data.startedAt || 0) - (a.data.startedAt 
 
 export function readModel(records) {
   const list = Object.values(records).filter(record => !record.data.deleted);
+  const sessions = list.filter(record => record.type === 'session').sort(latestFirst);
+  const activeIds = new Set(sessions.map(record => record.id));
   return {
     profile: { ...DEFAULT_PROFILE, ...records.profile?.data },
-    sessions: list.filter(record => record.type === 'session').sort(latestFirst),
-    series: list.filter(record => record.type === 'set').sort((a, b) => a.data.at - b.data.at),
+    sessions,
+    series: list.filter(record => record.type === 'set' && activeIds.has(record.data.sessionId)).sort((a, b) => a.data.at - b.data.at),
     routines: list.filter(record => record.type === 'routine').sort((a, b) => b.updatedAt - a.updatedAt),
     overrides: Object.fromEntries(list.filter(record => record.type === 'plan').map(record => [record.data.date, record.data])),
     recovery: Object.fromEntries(list.filter(record => record.type === 'recovery').map(record => [record.data.date, record.data])),
@@ -55,10 +57,44 @@ export function activeSession(model) { return model.sessions.find(session => !se
 export function sessionSets(model, id) { return model.series.filter(set => set.data.sessionId === id); }
 
 export function quickExercises(model) {
-  return [...new Set([
+  return [...new Set(model.profile.setup?.frequent ?? [
     ...model.series.slice().reverse().map(record => record.data.exerciseId),
     ...model.routines.flatMap(record => record.data.entries.map(entry => entry.exerciseId)),
   ])].filter(id => Object.hasOwn(EXERCISES, id));
+}
+
+export function sessionCompletion(model, session) {
+  const series = sessionSets(model, session.id);
+  const entries = session.data.entries.map(entry => {
+    const sets = series.filter(record => record.data.entryId === entry.id);
+    const done = sets.filter(record => !record.data.warmup).length;
+    const target = Number.isInteger(entry.target?.sets) && entry.target.sets > 0 ? entry.target.sets : null;
+    return { ...entry, sets, done, target };
+  });
+  const planned = entries.filter(entry => entry.target !== null);
+  const target = planned.reduce((total, entry) => total + entry.target, 0);
+  const completed = planned.reduce((total, entry) => total + Math.min(entry.done, entry.target), 0);
+  return { entries, target, completed, percent: target ? Math.round(completed * 100 / target) : null };
+}
+
+export function exerciseTrends(model) {
+  const sessions = new Map(model.sessions.map(session => [session.id, session]));
+  const recorded = new Map();
+  for (const { data } of model.series) {
+    const session = sessions.get(data.sessionId);
+    if (session?.data.kind !== 'gym' || data.warmup || !Object.hasOwn(EXERCISES, data.exerciseId)) continue;
+    const item = recorded.get(data.exerciseId) ?? { id: data.exerciseId, days: new Map(), sessions: new Set() };
+    recorded.set(data.exerciseId, item);
+    item.sessions.add(session.id);
+    const date = session.data.date;
+    const prior = item.days.get(date);
+    if (!prior || data.weight > prior.weight || data.weight === prior.weight && data.reps > prior.reps) {
+      item.days.set(date, { date, weight: data.weight, reps: data.reps });
+    }
+  }
+  const trends = [...recorded.values()].sort((a, b) => b.sessions.size - a.sessions.size || b.days.size - a.days.size)
+    .map(item => ({ id: item.id, count: item.sessions.size, points: [...item.days.values()].sort((a, b) => a.date.localeCompare(b.date)) }));
+  return trends.concat(quickExercises(model).filter(id => !recorded.has(id)).map(id => ({ id, count: 0, points: [] })));
 }
 
 export function attendance(model) {
@@ -238,16 +274,16 @@ export function suggestSession(model, date, work, position = 0, runBudget = null
   const exerciseIds = plannedExercises(model.profile, work, recent, recovery.light);
   const primary = [...new Set(exerciseIds.flatMap(id => EXERCISES[id].primary))];
   const priority = primary.filter(muscle => model.profile.priorities.includes(muscle));
-  const focus = (priority.length ? priority : primary).slice(0, 2).map(id => MUSCLES[id]);
+  const focus = (priority.length ? priority : primary).slice(0, 2);
   const preferred = model.profile.cardio;
   const canRun = preferred !== 'run' || runBudget === null || runBudget > 0;
   const minutes = goal.cardio || (preferred === 'run' && runBudget > 0 ? 15 : 0);
   const cardio = !recovery.light && minutes && canRun && (position % 2 === 0 || model.profile.goal === 'hybrid')
     ? { mode: preferred, minutes } : null;
-  const title = focus.length ? focus.join(' y ') : 'Entrenamiento de fuerza';
-  const reason = recovery.light ? `${recovery.factors[0]}. El plan propone menos series para esta sesión.`
+  const title = focus.length ? focus.map(id => MUSCLES[id]).join(' y ') : 'Entrenamiento de fuerza';
+  const reason = recovery.light ? '{factor}. El plan propone menos series para esta sesión.'
     : priority.length ? 'El plan da espacio a tus grupos prioritarios.' : 'El plan reparte los grupos según tus series registradas y los días disponibles.';
-  return { date, title, reason, exerciseIds, cardio, rest: false, light: recovery.light };
+  return { date, title, reason, focus, factor: recovery.factors[0], exerciseIds, cardio, rest: false, light: recovery.light };
 }
 
 export function planSettings(exercise, profile, plan) {
@@ -289,7 +325,7 @@ export function buildPlan(model, today = dateKey()) {
         continue;
       }
       const scheduledBefore = plan.filter(day => day.date >= start && day.date < date && (day.status === 'done' || day.status === 'scheduled')).length;
-      const session = saved ? { ...saved, cardio: saved.cardio ?? null, reason: 'Sesión ajustada por ti.' }
+      const session = saved ? { ...saved, cardio: saved.cardio ?? null, reason: 'Sesión ajustada por ti.', custom: true }
         : suggestSession(model, date, work, scheduledBefore, runBudget, date === today);
       plan.push({ ...session, status: 'scheduled' });
       if (runBudget !== null && session.cardio?.mode === 'run') runBudget = Math.max(0, runBudget - 1);
@@ -314,7 +350,6 @@ export function progressPeriods(model, stats, today) {
   const week = monday(today);
   const month = `${today.slice(0, 7)}-01`;
   const nextMonth = dateKey(new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 1, 12));
-  const actual = (start, end) => [...stats.visited].filter(date => date >= start && date < end && date <= today).length;
   const referenceDates = start => {
     const dates = Array.from({ length: 7 }, (_, index) => addDays(start, index));
     const { available, target } = gymCadence(model.profile, stats, start);
@@ -322,12 +357,27 @@ export function progressPeriods(model, stats, today) {
     const regular = available.map(day => dates[day]).filter(date => !model.overrides[date]);
     return [...edits, ...regular.slice(0, Math.max(0, target - edits.length))];
   };
-  const monthly = [];
-  for (let start = monday(month); start < nextMonth; start = addDays(start, 7)) monthly.push(...referenceDates(start));
-  return {
-    week: { done: actual(week, addDays(week, 7)), target: referenceDates(week).length },
-    month: { done: actual(month, nextMonth), target: monthly.filter(date => date >= month && date < nextMonth).length },
+  const period = (start, end) => {
+    const sessions = model.sessions.filter(({ data }) => data.date >= start && data.date < end && data.date <= today && (data.kind === 'gym' || data.endedAt));
+    const groups = [];
+    for (let first = monday(start); first < end; first = addDays(first, 7)) {
+      const last = addDays(first, 6);
+      const from = first < start ? start : first;
+      const to = last >= end ? addDays(end, -1) : last;
+      const visits = [...stats.visited].filter(date => date >= from && date <= to && date <= today);
+      const target = referenceDates(first).filter(date => date >= from && date <= to).length;
+      const activities = sessions.filter(({ data }) => data.date >= from && data.date <= to);
+      groups.push({ from, to, done: visits.length, target, sessions: activities });
+    }
+    return {
+      done: groups.reduce((total, group) => total + group.done, 0),
+      target: groups.reduce((total, group) => total + group.target, 0),
+      runs: sessions.filter(({ data }) => data.kind === 'cardio' && data.mode === 'run').length,
+      km: sessions.reduce((total, { data }) => total + (data.kind === 'cardio' && data.mode === 'run' ? data.distance || 0 : 0), 0),
+      groups,
+    };
   };
+  return { week: period(week, addDays(week, 7)), month: period(month, nextMonth) };
 }
 
 export function cardioLabel(mode) { return CARDIO[mode] ?? CARDIO.other; }

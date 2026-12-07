@@ -3,12 +3,12 @@ import { duplicateActivity, readActivityFile, stravaSummary } from './activities
 import { currentLocale, LANGUAGES, setLanguage, t } from './i18n.mjs';
 import {
   DAY_NAMES, activeSession, addDays, buildPlan, dateKey, displayWeight, formatDate,
-  kg, monday, planSettings, progression, readModel, readiness, sessionSets, settings,
+  exerciseTrends, kg, monday, planSettings, progression, quickExercises, readModel, readiness, sessionSets, settings,
 } from './model.mjs';
 import { createStore, readLocal, uid } from './store.mjs';
 import {
   button, cardioOptions, checks, chrome, exerciseChoices, historyPage, icon, option,
-  MEASUREMENTS, planPage, progressPage, safe, sessionPage, todayPage,
+  MEASUREMENTS, exerciseTrend, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, todayPage, tx,
 } from './views.mjs';
 
 const main = document.querySelector('#main');
@@ -24,6 +24,7 @@ let planDate = dateKey();
 let historyFilter = '';
 let quickId = '';
 let quickDraft = {};
+let progressPeriod = '';
 let user = null;
 let firebase;
 let authPhase = 'starting';
@@ -36,11 +37,15 @@ function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft };
+  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod };
 }
 
 function renderChrome() {
   const layout = chrome(route(), user, store.status(), authPhase);
+  document.title = `Serie · ${t('Tu entrenamiento')}`;
+  document.querySelector('.skip-link').textContent = t('Saltar al contenido');
+  for (const brand of document.querySelectorAll('.brand')) brand.setAttribute('aria-label', t('Serie, ir a Hoy'));
+  for (const nav of document.querySelectorAll('.sidebar, #mobile-nav')) nav.setAttribute('aria-label', t('Navegación principal'));
   for (const [id, html] of Object.entries({
     'desktop-nav': layout.nav, 'mobile-nav': layout.nav, 'sidebar-account': layout.sidebar,
     breadcrumb: layout.breadcrumb, 'top-actions': layout.actions,
@@ -79,8 +84,8 @@ function notice(message) {
   toastTimer = setTimeout(() => toast.classList.remove('visible'), 3100);
 }
 
-function openDialog(title, body, form = '', attrs = '') {
-  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${safe(t(title))}</h2>${button('Cerrar', 'dialog-close', { variant: 'outline', symbol: 'close', iconOnly: true })}</div>
+function openDialog(title, body, form = '', attrs = '', literalTitle = false) {
+  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${literalTitle ? safe(title) : tx(title)}</h2>${button('Cerrar', 'dialog-close', { variant: 'outline', symbol: 'close', iconOnly: true })}</div>
     ${form ? `<form class="dialog-body" data-form="${form}" ${attrs}>${body}<div class="form-error" role="alert"></div></form>` : `<div class="dialog-body">${body}</div>`}`;
   if (!dialog.open) dialog.showModal();
 }
@@ -114,13 +119,13 @@ function start(title, items = []) {
 
 function accountDialog() {
   if (!user) {
-    openDialog('Cuenta y acceso', `<p>Usa Google para sincronizar tus entrenamientos entre dispositivos.</p><p class="small muted">Los registros del modo local quedan en este navegador.</p>
+    openDialog('Cuenta y acceso', `<p>${tx('Usa Google para sincronizar tus entrenamientos entre dispositivos.')}</p><p class="small muted">${tx('Los registros del modo local quedan en este navegador.')}</p>
       <div class="dialog-actions">${button('Idioma y perfil', 'profile', { variant: 'outline' })}${button('Continuar con Google', 'google')}</div>`);
     return;
   }
   const data = readLocal().records;
   const pending = Object.values(data).some(record => !record.data.deleted && !store.records[record.id]);
-  openDialog('Mi cuenta', `<div class="stack"><p><strong>${safe(user.displayName || 'Cuenta de Google')}</strong></p><p class="small muted">${safe(user.email)}</p><p class="small muted">${safe(store.status().label)}</p></div>
+  openDialog('Mi cuenta', `<div class="stack"><p><strong>${safe(user.displayName || t('Cuenta de Google'))}</strong></p><p class="small muted">${safe(user.email)}</p><p class="small muted">${tx(store.status().label)}</p></div>
     <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
 }
 
@@ -162,8 +167,26 @@ function profileFields(setup) {
     ${field('Altura (cm)', 'height', setup?.height ?? '', 'type="number" inputmode="decimal" min="30" max="300" step="any"')}`;
 }
 
-function readSetup(values, done = false) {
-  return { locale: values.get('locale'), sex: values.get('sex'), height: Number(values.get('height')) || null, done };
+function readSetup(values, previous = {}, done = previous?.done ?? false) {
+  return { ...previous, locale: values.get('locale'), sex: values.get('sex'), height: Number(values.get('height')) || null, done };
+}
+
+function saveSetup(profile, changes) {
+  const setup = { locale: 'es', sex: 'skip', height: null, done: false, ...profile.setup, ...changes };
+  store.save([{ id: 'profile', type: 'profile', data: { ...profile, setup } }]);
+}
+
+function editFrequent() {
+  const { model } = context();
+  openDialog('Elegir ejercicios frecuentes', `<p>${tx('Elige los ejercicios que quieres ver primero en Hoy.')}</p>
+    ${exerciseChoices(quickExercises(model))}
+    <div class="dialog-actions">${button('Usar lista automática', 'frequent-auto', { variant: 'outline' })}${submitButton()}</div>`, 'frequent');
+}
+
+function editRunGoal() {
+  const { profile } = context().model;
+  openDialog('Editar meta de corridas', `${field('Corridas objetivo por semana', 'run-goal', profile.setup?.runGoal ?? profile.onboarding?.runs ?? 0, 'type="number" inputmode="numeric" min="0" max="21" required')}
+    <div class="dialog-actions">${submitButton()}</div>`, 'run-goal');
 }
 
 function profileDialog() {
@@ -188,18 +211,18 @@ function preferences() {
   const profile = model.profile;
   const thisWeek = monday(today);
   const overridden = profile.overrides?.start === thisWeek;
-  const choices = Object.fromEntries(DAY_NAMES.map((name, index) => [index, name.slice(0, 3)]));
+  const choices = Object.fromEntries(DAY_NAMES.map((_, index) => [index, formatDate(addDays('2026-01-05', index), { weekday: 'short' })]));
   const goalOptions = Object.entries(GOALS).map(([id, value]) => option(id, value.label, profile.goal)).join('');
-  openDialog('Ajustar el plan', `<label class="field">Objetivo<select name="goal" aria-label="Objetivo">${goalOptions}</select></label>
+  openDialog('Ajustar el plan', `<label class="field">${tx('Objetivo')}<select name="goal" aria-label="${tx('Objetivo')}">${goalOptions}</select></label>
     <div class="two-fields">${field('Minutos por sesión', 'minutes', profile.minutes, 'type="number" min="20" max="120" required')}
-    <label class="field">Unidad de carga<select name="units">${option('kg', 'Kilogramos', profile.units)}${option('lb', 'Libras', profile.units)}</select></label></div>
-    <fieldset><legend>Días habituales disponibles</legend>${checks('days', choices, profile.days.map(String))}</fieldset>
-    <label class="checkbox"><input type="checkbox" name="adapt"${profile.adapt ? ' checked' : ''}>Ajustar la frecuencia con mi asistencia reciente</label>
-    <fieldset><legend>Disponibilidad de esta semana</legend><label class="checkbox"><input type="checkbox" name="override"${overridden ? ' checked' : ''}>Usar un horario distinto esta semana</label><div class="stack" style="margin-top:8px">${checks('weekdays', choices, (overridden ? profile.overrides.days : profile.days).map(String))}</div></fieldset>
-    <fieldset><legend>Equipo disponible</legend>${checks('equipment', EQUIPMENT, profile.equipment)}</fieldset>
-    <fieldset><legend>Músculos prioritarios</legend>${checks('priorities', MUSCLES, profile.priorities)}</fieldset>
-    <div class="two-fields"><label class="field">Tipo de cardio<select name="cardio">${cardioOptions(profile.cardio)}</select></label>
-    <label class="field">Prioridad atlética<select name="athletic">${Object.entries(ATHLETIC).map(([id, label]) => option(id, label, profile.athletic)).join('')}</select></label></div>
+    <label class="field">${tx('Unidad de carga')}<select name="units">${option('kg', 'Kilogramos', profile.units)}${option('lb', 'Libras', profile.units)}</select></label></div>
+    <fieldset><legend>${tx('Días habituales disponibles')}</legend>${checks('days', choices, profile.days.map(String))}</fieldset>
+    <label class="checkbox"><input type="checkbox" name="adapt"${profile.adapt ? ' checked' : ''}>${tx('Ajustar la frecuencia con mi asistencia reciente')}</label>
+    <fieldset><legend>${tx('Disponibilidad de esta semana')}</legend><label class="checkbox"><input type="checkbox" name="override"${overridden ? ' checked' : ''}>${tx('Usar un horario distinto esta semana')}</label><div class="stack" style="margin-top:8px">${checks('weekdays', choices, (overridden ? profile.overrides.days : profile.days).map(String))}</div></fieldset>
+    <fieldset><legend>${tx('Equipo disponible')}</legend>${checks('equipment', EQUIPMENT, profile.equipment)}</fieldset>
+    <fieldset><legend>${tx('Músculos prioritarios')}</legend>${checks('priorities', Object.fromEntries(Object.entries(MUSCLES).map(([id, name]) => [id, t(`Músculo: ${name}`).replace(/^Músculo: /, '')])), profile.priorities)}</fieldset>
+    <div class="two-fields"><label class="field">${tx('Tipo de cardio')}<select name="cardio">${cardioOptions(profile.cardio)}</select></label>
+    <label class="field">${tx('Prioridad atlética')}<select name="athletic">${Object.entries(ATHLETIC).map(([id, label]) => option(id, label, profile.athletic)).join('')}</select></label></div>
     <div class="dialog-actions">${submitButton('Actualizar plan')}</div>`, 'preferences');
 }
 
@@ -233,13 +256,13 @@ function introduceIfNeeded() {
 
 function showMethod() {
   openDialog('Cómo se calcula tu plan', `<ol class="method">
-    <li><strong>Tu frecuencia.</strong> Empieza con tu encuesta. Al registrar una serie o actividad, actualiza la visita y las sesiones que quedan pendientes. Cuenta cada fecha de gimnasio una vez y mide las corridas por separado. Con dos a cuatro semanas completas usa la mediana de las visitas, limitada por tus días disponibles. Tus cambios de agenda tienen prioridad.</li>
-    <li><strong>Qué toca entrenar.</strong> Considera tu objetivo, tiempo y equipo. Da prioridad a los grupos que marcaste y a los que han acumulado menos trabajo, y reparte patrones de movimiento. El mapa marca en rojo lo registrado y en verde lo programado.</li>
-    <li><strong>Progresión por ejercicio.</strong> Compara la misma variante, carga y número de series. Si te quedan repeticiones en reserva, propone sumar una repetición. Si alcanzas el máximo en todas las series durante dos sesiones y confirmas al menos dos repeticiones en reserva al final, propone el incremento que elegiste.</li>
-    <li><strong>Carga y recuperación.</strong> Multiplica minutos por esfuerzo percibido cuando registras ambos. El sueño, la energía, el cansancio muscular y cómo comiste pueden bajar las series para hoy. Estos datos son opcionales.</li>
-    <li><strong>Tu progreso.</strong> Semana y mes comparan fechas de gimnasio registradas con una meta calculada con tu agenda actual y los cambios de días que guardaste. La meta puede cambiar al editar tu plan. El gráfico de peso usa las mediciones que tú ingresas.</li>
-  </ol><p class="small muted">Los rangos, incrementos y umbrales son puntos de partida ajustables. Puedes editar las sesiones antes de entrenar.</p>
-  <div class="source-links small"><a href="https://peerj.com/articles/14142/" target="_blank" rel="noopener">Estudio sobre la progresión</a><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" target="_blank" rel="noopener">Guía del ACSM</a><a href="https://pubmed.ncbi.nlm.nih.gov/33508782/" target="_blank" rel="noopener">Esfuerzo por sesión</a></div>`);
+    <li><strong>${tx('Tu frecuencia.')}</strong> ${tx('Tu encuesta inicia el plan. Serie cuenta cada fecha de gimnasio una vez y las corridas por separado. Con dos a cuatro semanas completas, la mediana de visitas ajusta tu plan dentro de los días que indiques.')}</li>
+    <li><strong>${tx('Qué toca entrenar.')}</strong> ${tx('El plan considera tu objetivo, equipo, tiempo y músculos prioritarios. El mapa marca en rojo el trabajo registrado y en verde el programado.')}</li>
+    <li><strong>${tx('Progresión por ejercicio.')}</strong> ${tx('Si llegas al máximo de repeticiones en todas las series de dos sesiones comparables y te quedan dos o más repeticiones en reserva al final, Serie sugiere el incremento elegido.')}</li>
+    <li><strong>${tx('Carga y recuperación.')}</strong> ${tx('Serie multiplica los minutos por el esfuerzo que indiques. El sueño, la energía, el cansancio y la alimentación pueden reducir las series de hoy.')}</li>
+    <li><strong>${tx('Tu progreso.')}</strong> ${tx('Las visitas se comparan con una meta que sigue tu agenda actual. El avance de una sesión usa las series de trabajo y los objetivos guardados en esa sesión.')}</li>
+  </ol><p class="small muted">${tx('Los rangos, incrementos y umbrales son puntos de partida ajustables. Puedes editar las sesiones antes de entrenar.')}</p>
+  <div class="source-links small"><a href="https://peerj.com/articles/14142/" target="_blank" rel="noopener">${tx('Estudio sobre la progresión')}</a><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" target="_blank" rel="noopener">${tx('Guía del ACSM')}</a><a href="https://pubmed.ncbi.nlm.nih.gov/33508782/" target="_blank" rel="noopener">${tx('Esfuerzo por sesión')}</a></div>`);
 }
 
 function editPlan(date) {
@@ -248,7 +271,7 @@ function editPlan(date) {
   if (date < today || day?.status === 'done') return;
   const scheduled = day?.status === 'scheduled';
   openDialog('Editar sesión del plan', `${field('Fecha', 'date', date, `type="date" min="${today}" max="${addDays(monday(today), 13)}" required`)}
-    ${field('Nombre', 'title', scheduled ? day.title : 'Entrenamiento', 'maxlength="100" required')}
+    ${field('Nombre', 'title', scheduled ? planTitle(day) : t('Entrenamiento'), 'maxlength="100" required')}
     ${exerciseChoices(scheduled ? day.exerciseIds : [])}
     <div class="dialog-actions">${scheduled ? button('Marcar descanso', 'plan-rest', { variant: 'outline', attrs: `data-date="${date}"` }) : ''}${submitButton()}</div>`, 'plan', `data-date="${date}"`);
 }
@@ -261,12 +284,27 @@ function editRoutine(existing, session) {
     ${exerciseChoices(entries.map(entry => entry.exerciseId))}<div class="dialog-actions">${submitButton('Guardar rutina')}</div>`, 'routine', attrs);
 }
 
+function confirmRemove(record) {
+  if (!record || record.data.deleted || record.type === 'session' && !record.data.endedAt) return;
+  const title = record.type === 'routine' ? 'Eliminar rutina' : 'Eliminar actividad';
+  openDialog(title, `<p><strong>${safe(record.data.title)}</strong></p><p class="muted">${tx('Puedes recuperar este registro desde Eliminados.')}</p>
+    <div class="dialog-actions">${submitButton(title)}</div>`, 'remove', `data-id="${record.id}"`);
+}
+
+function showTrash() {
+  const removed = Object.values(store.records).filter(record => record.data.deleted && ['routine', 'session'].includes(record.type))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  openDialog('Eliminados', removed.length ? `<ul class="simple-list">${removed.map(record => `<li class="row"><strong>${safe(record.data.title)}</strong>
+    ${button('Restaurar', 'restore-record', { variant: 'outline', attrs: `data-id="${record.id}"` })}</li>`).join('')}</ul>`
+    : `<p class="empty">${tx('No hay rutinas ni actividades eliminadas.')}</p>`);
+}
+
 function importRoutines() {
   if (!user || store.status().tone !== 'ok') {
     notice('Entra con Google y espera a que tu cuenta se sincronice para importar tus rutinas.');
     return;
   }
-  openDialog('Importar rutinas a mi cuenta', `<label class="field">Datos de rutinas en JSON<textarea name="payload" aria-label="Datos de rutinas en JSON" class="share-text" required></textarea></label><div class="dialog-actions">${submitButton('Guardar en mi cuenta')}</div>`, 'import-routines');
+  openDialog('Importar rutinas a mi cuenta', `<label class="field">${tx('Datos de rutinas en JSON')}<textarea name="payload" aria-label="${tx('Datos de rutinas en JSON')}" class="share-text" required></textarea></label><div class="dialog-actions">${submitButton('Guardar en mi cuenta')}</div>`, 'import-routines');
 }
 
 function prepareRoutineImport(input, model) {
@@ -286,7 +324,7 @@ function prepareRoutineImport(input, model) {
     const entries = routine.entries.map(exercise => {
       const { id, sets, min, max, note } = exercise ?? {};
       if (typeof id !== 'string' || !Object.hasOwn(EXERCISES, id) || !Number.isInteger(sets) || sets < 1 || sets > 12 || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min || max > 50 || note != null && (typeof note !== 'string' || note.length > 250)) {
-        throw Error(`Revisa el ejercicio ${id ?? ''} y sus series y repeticiones.`);
+        throw Error(t('Revisa el ejercicio {id} y sus series y repeticiones.', { id: id ?? '' }));
       }
       const target = { sets, min, max, step: EXERCISES[id].step, ...(note ? { note } : {}) };
       return entryFor(id, model.profile, target);
@@ -299,11 +337,11 @@ function editSet(record) {
   const { units } = context().model.profile;
   const data = record.data;
   openDialog('Editar serie', `<p class="muted small">${safe(t(EXERCISES[data.exerciseId].name))}</p><div class="two-fields">
-    ${field(`Peso (${units})`, 'weight', displayWeight(data.weight, units), `type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" required`)}
+    ${field(t('Peso ({unit})', { unit: units }), 'weight', displayWeight(data.weight, units), `type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" required`)}
     ${field('Repeticiones', 'reps', data.reps, 'type="number" inputmode="numeric" min="1" max="500" required')}</div>
-    <label class="field">Tipo de serie<select name="warmup">${option('work', 'Trabajo', data.warmup ? 'warmup' : 'work')}${option('warmup', 'Calentamiento', data.warmup ? 'warmup' : 'work')}</select></label>
-    <label class="field">Repeticiones en reserva<select name="rir" aria-label="Repeticiones en reserva">${option('', 'Sin registrar', data.rir === null ? '' : String(data.rir))}${Array.from({ length: 6 }, (_, index) => option(String(index), index === 5 ? '5 o más' : String(index), String(data.rir))).join('')}</select></label>
-    <p class="small muted">Indica cuántas repeticiones más calculas que podías hacer con buena técnica.</p>
+    <label class="field">${tx('Tipo de serie')}<select name="warmup">${option('work', 'Trabajo', data.warmup ? 'warmup' : 'work')}${option('warmup', 'Calentamiento', data.warmup ? 'warmup' : 'work')}</select></label>
+    <label class="field">${tx('Repeticiones en reserva')}<select name="rir" aria-label="${tx('Repeticiones en reserva')}">${option('', 'Sin registrar', data.rir === null ? '' : String(data.rir))}${Array.from({ length: 6 }, (_, index) => option(String(index), index === 5 ? '5 o más' : String(index), String(data.rir))).join('')}</select></label>
+    <p class="small muted">${tx('Indica cuántas repeticiones más calculas que podías hacer con buena técnica.')}</p>
     <div class="dialog-actions">${button('Quitar serie', 'set-remove', { variant: 'danger', attrs: `data-id="${record.id}"` })}${submitButton()}</div>`, 'edit-set', `data-id="${record.id}"`);
 }
 
@@ -311,40 +349,121 @@ function editTarget(entry, profile) {
   const current = { ...settings(EXERCISES[entry.exerciseId], profile), ...entry.target };
   openDialog('Objetivo del ejercicio', `<p class="muted small">${safe(t(EXERCISES[entry.exerciseId].name))}</p><div class="two-fields">
     ${field('Repeticiones mínimas', 'min', current.min, 'type="number" min="1" max="50" required')}${field('Repeticiones máximas', 'max', current.max, 'type="number" min="1" max="50" required')}
-    ${field('Series de trabajo', 'sets', current.sets, 'type="number" min="1" max="12" required')}${field(`Incremento (${profile.units})`, 'step', displayWeight(current.step, profile.units), 'type="number" min="0" max="100" step="any" required')}</div><div class="dialog-actions">${submitButton()}</div>`, 'target', `data-id="${entry.id}"`);
+    ${field('Series de trabajo', 'sets', current.sets, 'type="number" min="1" max="12" required')}${field(t('Incremento ({unit})', { unit: profile.units }), 'step', displayWeight(current.step, profile.units), 'type="number" min="0" max="100" step="any" required')}</div><div class="dialog-actions">${submitButton()}</div>`, 'target', `data-id="${entry.id}"`);
 }
 
-function effortField() {
-  return `<label class="field">Esfuerzo de la sesión<select name="effort" aria-label="Esfuerzo de la sesión">${option('', 'Opcional', '')}
-    ${Array.from({ length: 10 }, (_, i) => option(String(i + 1), `${i + 1}${i === 0 ? ' · muy suave' : i === 9 ? ' · máximo' : ''}`)).join('')}</select></label>`;
+function effortField(effort = null) {
+  const current = effort == null ? '' : String(effort);
+  return `<label class="field">${tx('Esfuerzo de la sesión')}<select name="effort" aria-label="${tx('Esfuerzo de la sesión')}">${option('', 'Opcional', '')}
+    ${Array.from({ length: 10 }, (_, i) => option(String(i + 1), `${i + 1}${i === 0 ? ` · ${t('muy suave')}` : i === 9 ? ` · ${t('máximo')}` : ''}`, current)).join('')}</select></label>`;
 }
 
-function logCardio(mode, minutes, imported) {
+function logCardio(mode, minutes, imported, editing) {
   const { model, today } = context();
-  openDialog(imported ? 'Revisar actividad importada' : 'Registrar actividad', `<label class="field">Actividad<select name="mode" aria-label="Actividad">${cardioOptions(mode || model.profile.cardio)}</select></label><div class="two-fields">
-    ${field('Fecha', 'date', imported?.date ?? today, `type="date" max="${today}" required`)}${field('Minutos', 'minutes', minutes || 20, 'type="number" inputmode="numeric" min="1" max="600" required')}
-    ${field('Distancia (km)', 'distance', imported?.distance ?? '', 'type="number" inputmode="decimal" min="0.01" max="1000" step="any" placeholder="Opcional"')}${effortField()}</div>
-    <label class="checkbox"><input type="checkbox" name="inGym">Lo hice en el gimnasio</label>
-    <div class="dialog-actions">${submitButton('Registrar actividad')}</div>`, 'cardio', imported ? `data-started="${imported.startedAt}" data-source="${imported.source}" data-external-id="${imported.externalId}"` : '');
+  const activity = editing?.data ?? imported;
+  const seconds = Math.round(Number(minutes || 20) * 60);
+  const attrs = imported ? `data-started="${imported.startedAt}" data-source="${imported.source}" data-external-id="${imported.externalId}"` : editing ? `data-id="${editing.id}"` : '';
+  openDialog(editing ? 'Editar actividad' : imported ? 'Revisar actividad importada' : 'Registrar actividad', `<label class="field">${tx('Actividad')}<select name="mode" aria-label="${tx('Actividad')}">${cardioOptions(mode || model.profile.cardio)}</select></label><div class="two-fields">
+    ${field('Fecha', 'date', activity?.date ?? today, `type="date" max="${today}" required`)}
+    ${field('Distancia (km)', 'distance', activity?.distance ?? '', 'type="number" inputmode="decimal" min="0.01" max="1000" step="any"')}
+    ${field('Minutos', 'minutes', Math.floor(seconds / 60), 'type="number" inputmode="numeric" min="0" max="600" required')}
+    ${field('Segundos', 'seconds', seconds % 60, 'type="number" inputmode="numeric" min="0" max="59" required')}</div>
+    ${effortField(activity?.effort)}
+    <label class="checkbox"><input type="checkbox" name="inGym"${activity?.inGym ? ' checked' : ''}>${tx('Lo hice en el gimnasio')}</label>
+    <div class="dialog-actions">${submitButton(editing ? 'Guardar cambios' : 'Registrar actividad')}</div>`, 'cardio', attrs);
+}
+
+function logRun() {
+  const { today } = context();
+  openDialog('Registrar corrida', `${field('Distancia (km)', 'distance', '', 'type="number" inputmode="decimal" min="0.01" max="1000" step="any" required')}
+    <div class="two-fields">${field('Minutos', 'minutes', '', 'type="number" inputmode="numeric" min="0" max="600" required')}
+    ${field('Segundos', 'seconds', 0, 'type="number" inputmode="numeric" min="0" max="59" required')}</div>
+    ${field('Fecha', 'date', today, `type="date" max="${today}" required`)}
+    <div class="dialog-actions">${submitButton('Guardar corrida')}</div>`, 'run');
+  dialog.querySelector('[name="distance"]')?.focus();
+}
+
+function editActivity(record) {
+  if (record?.type !== 'session' || !record.data.endedAt || record.data.deleted) return;
+  const { data } = record;
+  if (data.kind === 'cardio') return logCardio(data.mode, data.minutes, null, record);
+  openDialog('Editar actividad', `${field('Nombre', 'title', data.title, 'maxlength="100" required')}
+    ${field('Fecha', 'date', data.date, `type="date" max="${context().today}" required`)}
+    ${field('Minutos', 'minutes', data.minutes ?? 1, 'type="number" min="1" max="600" required')}${effortField(data.effort)}
+    <div class="dialog-actions">${submitButton()}</div>`, 'edit-gym', `data-id="${record.id}"`);
 }
 
 function recoveryDialog() {
   const { today, model } = context();
   const last = model.recovery[today] ?? { sleep: 'skip', food: 'skip', energy: 0, soreness: 0 };
   const regular = (value, enough, below) => option('skip', 'Prefiero omitir', value) + option('usual', enough, value) + option('below', below, value);
-  openDialog('Cómo te sientes hoy', `<p class="muted">Estas respuestas son opcionales. Si registras señales de poca recuperación, Serie puede sugerirte menos trabajo hoy.</p>
-    <div class="two-fields"><label class="field">Sueño<select name="sleep" aria-label="Sueño">${regular(last.sleep, 'Dormí como siempre', 'Dormí menos de lo habitual')}</select></label>
-    <label class="field">Alimentación<select name="food" aria-label="Alimentación">${regular(last.food, 'Comí como siempre', 'Comí menos de lo habitual')}</select></label>
-    <label class="field">Energía<select name="energy" aria-label="Energía">${['Sin registrar', 'Muy baja', 'Baja', 'Normal', 'Buena', 'Muy buena'].map((label, index) => option(String(index), label, String(last.energy))).join('')}</select></label>
-    <label class="field">Cansancio muscular<select name="soreness" aria-label="Cansancio muscular">${['Sin cansancio marcado', 'Moderado', 'Marcado'].map((label, index) => option(String(index), label, String(last.soreness))).join('')}</select></label></div><div class="dialog-actions">${submitButton('Guardar recuperación')}</div>`, 'recovery');
+  openDialog('Cómo te sientes hoy', `<p class="muted">${tx('Estas respuestas son opcionales. Si registras señales de poca recuperación, Serie puede sugerirte menos trabajo hoy.')}</p>
+    <div class="two-fields"><label class="field">${tx('Sueño')}<select name="sleep" aria-label="${tx('Sueño')}">${regular(last.sleep, 'Dormí como siempre', 'Dormí menos de lo habitual')}</select></label>
+    <label class="field">${tx('Alimentación')}<select name="food" aria-label="${tx('Alimentación')}">${regular(last.food, 'Comí como siempre', 'Comí menos de lo habitual')}</select></label>
+    <label class="field">${tx('Energía')}<select name="energy" aria-label="${tx('Energía')}">${['Sin registrar', 'Muy baja', 'Baja', 'Normal', 'Buena', 'Muy buena'].map((label, index) => option(String(index), label, String(last.energy))).join('')}</select></label>
+    <label class="field">${tx('Cansancio muscular')}<select name="soreness" aria-label="${tx('Cansancio muscular')}">${['Sin cansancio marcado', 'Moderado', 'Marcado'].map((label, index) => option(String(index), label, String(last.soreness))).join('')}</select></label></div><div class="dialog-actions">${submitButton('Guardar recuperación')}</div>`, 'recovery');
 }
 
-function activitySources() {
-  openDialog('Strava y Garmin', `<p>Abre un archivo <strong>TCX o GPX</strong> exportado desde tu cuenta y revisa los datos antes de guardarlos en Serie.</p>
-    <label class="field">Origen<select name="source" aria-label="Origen">${option('strava', 'Strava', 'strava')}${option('garmin', 'Garmin', 'strava')}</select></label>
-    <label class="field">Archivo de actividad<input type="file" name="file" accept=".tcx,.gpx,application/xml,text/xml" required></label>
-    <p class="small muted">La lectura automática de cuentas queda pendiente de conectar. Serie conserva el resumen de la actividad y descarta el recorrido GPS del archivo.</p>
+function activitySources(source = 'strava') {
+  openDialog('Strava y Garmin', `<p>${tx('Abre un archivo TCX o GPX y revisa la actividad antes de guardarla.')}</p>
+    <label class="field">${tx('Origen')}<select name="source" aria-label="${tx('Origen')}">${option('strava', 'Strava', source)}${option('garmin', 'Garmin', source)}</select></label>
+    <label class="field">${tx('Archivo de actividad')}<input type="file" name="file" accept=".tcx,.gpx,application/xml,text/xml" required></label>
+    <p class="small muted">${tx('Serie guarda el resumen sin el recorrido GPS.')}</p>
     <div class="dialog-actions">${submitButton('Revisar archivo')}</div>`, 'import-activity');
+}
+
+function showGarmin(step = 'start') {
+  const next = (label, stage) => button(label, 'garmin-step', { attrs: `data-step="${stage}"` });
+  const back = stage => button('Atrás', 'garmin-step', { variant: 'outline', attrs: `data-step="${stage}"` });
+  const link = (url, label) => `<a class="btn soft" href="${url}" target="_blank" rel="noopener">${tx(label)}</a>`;
+  const steps = {
+    start: `<p>${tx('Puedes importar una actividad con un archivo TCX o GPX de Garmin Connect.')}</p>
+      <div class="dialog-actions">${next('Empezar con Garmin', 'activity')}${next('Conexión por cuenta', 'account')}</div>`,
+    activity: `<h3>${tx('1. Abre tu actividad en Garmin')}</h3>
+      <p>${tx('En Garmin Connect, entra en Actividades, abre Todas las actividades y elige la corrida o actividad que quieres traer.')}</p>
+      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/', 'Abrir Garmin Connect')}${next('Ya veo mi actividad', 'export')}</div>`,
+    export: `<h3>${tx('2. Exporta el archivo')}</h3>
+      <p>${tx('Abre el engranaje de esa actividad y selecciona Exportar a TCX. También puedes exportar a GPX.')}</p>
+      <div class="dialog-actions">${back('activity')}${next('Ya tengo el archivo', 'import')}</div>`,
+    account: `<h3>${tx('Conexión por cuenta')}</h3>
+      <p>${tx('Garmin Personal permite consultar tus actividades cuando Serie ejecuta la sincronización. Para activarlo hace falta una clave del titular y un servidor privado.')}</p>
+      <ol class="method"><li>${tx('En Garmin Connect Web, abre Clave de API personal.')}</li>
+        <li>${tx('Revisa las condiciones, elige el vencimiento y crea la clave. Garmin la muestra una sola vez.')}</li>
+        <li>${tx('Guarda la clave en el gestor de secretos del servidor de Serie. No va en el navegador ni en el chat.')}</li>
+        <li>${tx('Una vez habilitada la conexión, consulta tus actividades y revisa lo que quieres importar.')}</li></ol>
+      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/app/settings/personalApiToken', 'Abrir Clave de API personal')}${button('Consultar Garmin ahora', 'garmin-pull')}</div>`,
+  };
+  if (step === 'import') return activitySources('garmin');
+  openDialog('Sincronizar con Garmin', steps[step] ?? steps.start);
+}
+
+async function pullGarmin(control) {
+  if (!user || !firebase) return notice('Entra con Google para consultar la conexión de Garmin.');
+  const owner = user.uid;
+  control.disabled = true;
+  try {
+    const remote = await firebase.garminActivities();
+    if (user?.uid !== owner || !dialog.open || !control.isConnected) return;
+    const { model, today } = context();
+    const candidates = remote.filter(data => data.date <= today && !duplicateActivity(model.sessions, data)
+      && !store.records[`import-${data.externalId}`]?.data.deleted);
+    if (!candidates.length) return notice('No hay actividades nuevas de Garmin.');
+    showGarminResults(candidates, owner);
+  } catch (error) {
+    if (!control.isConnected) return;
+    const code = error?.code?.split('/').at(-1);
+    notice(code === 'permission-denied' || code === 'failed-precondition'
+      ? 'La conexión de Garmin aún no está autorizada para esta cuenta.'
+      : 'La consulta a Garmin no está disponible. Puedes importar TCX o GPX.');
+  } finally { if (control.isConnected) control.disabled = false; }
+}
+
+let garminPreview;
+function showGarminResults(candidates, owner) {
+  garminPreview = { candidates, owner };
+  const items = candidates.map(data => `<label class="checkbox"><input type="checkbox" name="activities" value="${safe(data.externalId)}" checked>
+    <span>${tx(CARDIO[data.mode])} · ${safe(formatDate(data.date))}${data.distance ? ` · ${data.distance} km` : ''}</span></label>`);
+  openDialog('Actividades de Garmin', `<div class="catalog">${items.join('')}</div><div class="dialog-actions">${submitButton('Guardar actividades')}</div>`, 'garmin-results');
 }
 
 async function importActivity(form, values) {
@@ -364,10 +483,10 @@ function shareDraft(id, detail = false) {
   const session = model.sessions.find(record => record.id === id);
   if (!session || session.data.kind !== 'gym' || !session.data.endedAt) return;
   const message = stravaSummary(session, sessionSets(model, id), model.profile.units, detail);
-  openDialog('Preparar para Strava', `<p>Revisa el texto de tu entrenamiento antes de compartirlo.</p>
-    <label class="checkbox"><input type="checkbox" id="share-details" data-id="${id}"${detail ? ' checked' : ''}>Incluir peso y repeticiones</label>
-    <label class="field">Resumen para compartir<textarea id="share-text" class="share-text" rows="6" aria-label="Resumen para compartir">${safe(message)}</textarea></label>
-    <div class="dialog-actions">${button('Copiar resumen', 'copy-share', { variant: 'soft' })}<a class="btn" href="https://www.strava.com/upload/manual" target="_blank" rel="noopener">Abrir Strava${icon('chevron')}</a></div>`);
+  openDialog('Preparar para Strava', `<p>${tx('Revisa el texto de tu entrenamiento antes de compartirlo.')}</p>
+    <label class="checkbox"><input type="checkbox" id="share-details" data-id="${id}"${detail ? ' checked' : ''}>${tx('Incluir peso y repeticiones')}</label>
+    <label class="field">${tx('Resumen para compartir')}<textarea id="share-text" class="share-text" rows="6" aria-label="${tx('Resumen para compartir')}">${safe(message)}</textarea></label>
+    <div class="dialog-actions">${button('Copiar resumen', 'copy-share', { variant: 'soft' })}<a class="btn" href="https://www.strava.com/upload/manual" target="_blank" rel="noopener">${tx('Abrir Strava')}${icon('chevron')}</a></div>`);
 }
 
 function savePlan(date, data) {
@@ -417,7 +536,37 @@ const actions = {
     else main.querySelector(`[data-action="quick-pick"][data-id="${id}"]`)?.focus();
   },
   recovery: recoveryDialog,
-  sources: activitySources,
+  sources() { activitySources(); },
+  garmin() { showGarmin(); },
+  'garmin-step'({ step }) { showGarmin(step); },
+  'garmin-pull'(_, control) { return pullGarmin(control); },
+  run: logRun,
+  'run-goal': editRunGoal,
+  frequent: editFrequent,
+  'frequent-auto'() { saveSetup(context().model.profile, { frequent: null }); dialog.close(); },
+  'progress-period'({ period }) {
+    if (!['week', 'month'].includes(period)) return;
+    progressPeriod = progressPeriod === period ? '' : period;
+    render();
+    if (progressPeriod) document.querySelector('#period-detail')?.focus();
+    else document.querySelector(`[data-period="${period}"]`)?.focus();
+  },
+  'close-period'() { actions['progress-period']({ period: progressPeriod }); },
+  'exercise-trend'({ id }) {
+    const { model } = context();
+    const trend = exerciseTrends(model).find(item => item.id === id);
+    if (trend) openDialog(EXERCISES[id].name, exerciseTrend(trend, model));
+  },
+  'activity-edit'({ id }) { editActivity(store.records[id]); },
+  'remove-record'({ id }) { confirmRemove(store.records[id]); },
+  trash: showTrash,
+  'restore-record'({ id }) {
+    const record = store.records[id];
+    if (!record?.data.deleted || !['routine', 'session'].includes(record.type)) return;
+    store.save([{ id, type: record.type, data: { ...record.data, deleted: false } }]);
+    showTrash();
+    notice('Registro restaurado.');
+  },
   'strava-draft'({ id }) { shareDraft(id); },
   async 'copy-share'() {
     const input = dialog.querySelector('#share-text');
@@ -497,15 +646,25 @@ const actions = {
   },
   'routine-new'() { editRoutine(); },
   'routine-import': importRoutines,
-  'routine-edit'({ id }) { const item = store.records[id]; if (item) editRoutine(item); },
+  'routine-view'({ id }) {
+    const { model } = context();
+    const item = model.routines.find(record => record.id === id);
+    if (item) openDialog(item.data.title, routinePreview(item, model), '', '', true);
+  },
+  'routine-edit'({ id }) { const item = store.records[id]; if (item && !item.data.deleted) editRoutine(item); },
   'routine-save'({ id }) { const session = store.records[id]; if (session) editRoutine(null, session); },
-  'routine-start'({ id }) { const item = store.records[id]; if (item) start(item.data.title, item.data.entries); },
+  'routine-start'({ id }) {
+    const item = store.records[id];
+    if (item?.type !== 'routine' || item.data.deleted) return;
+    if (dialog.open) dialog.close();
+    start(item.data.title, item.data.entries);
+  },
   'repeat-session'({ id }) { const item = store.records[id]; if (item) start(item.data.title, item.data.entries); },
   finish() {
     const { session } = context();
     if (!session) return;
     const minutes = Math.max(1, Math.min(600, Math.round((Date.now() - session.data.startedAt) / 60000)));
-    openDialog('Finalizar entrenamiento', `<div class="two-fields">${field('Minutos', 'minutes', minutes, 'type="number" min="1" max="600" required')}${effortField()}</div><p class="small muted">Puedes agregar el esfuerzo general para que Serie considere el desgaste de esta sesión al armar el plan.</p><div class="dialog-actions">${submitButton('Finalizar sesión')}</div>`, 'finish');
+    openDialog('Finalizar entrenamiento', `<div class="two-fields">${field('Minutos', 'minutes', minutes, 'type="number" min="1" max="600" required')}${effortField()}</div><p class="small muted">${tx('Puedes agregar el esfuerzo general para que Serie considere el desgaste de esta sesión al armar el plan.')}</p><div class="dialog-actions">${submitButton('Finalizar sesión')}</div>`, 'finish');
   },
 };
 
@@ -582,8 +741,19 @@ function submitDialog(form, values, view) {
   }
   if (formType === 'preferences') return savePreferences(values, view);
   if (formType === 'profile') {
-    store.save([{ id: 'profile', type: 'profile', data: { ...model.profile, setup: readSetup(values, model.profile.setup?.done) } }]);
+    saveSetup(model.profile, readSetup(values, model.profile.setup));
     render();
+  }
+  if (formType === 'frequent') {
+    saveSetup(model.profile, { frequent: [...new Set(values.getAll('exercises'))].filter(id => Object.hasOwn(EXERCISES, id)) });
+  }
+  if (formType === 'run-goal') {
+    saveSetup(model.profile, { runGoal: Number(values.get('run-goal')) });
+  }
+  if (formType === 'remove' && record && ['session', 'routine'].includes(record.type) && !record.data.deleted) {
+    if (record.type === 'session' && !record.data.endedAt) return 'Finaliza la sesión antes de eliminarla.';
+    store.save([{ id: record.id, type: record.type, data: { ...record.data, deleted: true } }]);
+    openHistory.delete(record.id);
   }
   if (formType === 'measurement') {
     const date = values.get('date');
@@ -605,7 +775,7 @@ function submitDialog(form, values, view) {
     const cardio = runs > 0 ? 'run' : sports[0] ?? model.profile.cardio;
     const changes = [{ id: 'profile', type: 'profile', data: { ...model.profile, goal: values.get('goal'), days, cardio,
       onboarding: { runs, runKm: Number(values.get('run-km')) || null, sports },
-      setup: readSetup(values, true),
+      setup: readSetup(values, model.profile.setup, true),
     } }];
     const weight = Number(values.get('initial-weight'));
     if (weight) {
@@ -628,6 +798,11 @@ function submitDialog(form, values, view) {
     map.mode = 'worked';
     map.range = 'today';
     go('historial');
+  }
+  if (formType === 'edit-gym' && record?.type === 'session' && record.data.kind === 'gym' && record.data.endedAt && !record.data.deleted) {
+    const title = values.get('title').trim();
+    if (!title) return 'Escribe un nombre.';
+    saveSession(record, { title, date: values.get('date'), minutes: Number(values.get('minutes')), effort: Number(values.get('effort')) || null });
   }
   if (formType === 'edit-set' && record?.type === 'set') {
     store.save([{ id: record.id, type: 'set', data: { ...record.data, ...setValues(values, model.profile.units), rir: values.get('rir') === '' ? null : Number(values.get('rir')) } }]);
@@ -659,18 +834,41 @@ function submitDialog(form, values, view) {
       store.save(updates);
     }
   }
-  if (formType === 'cardio') {
-    const mode = values.get('mode');
+  if (formType === 'cardio' || formType === 'run') {
+    if (form.dataset.id && (record?.type !== 'session' || record.data.kind !== 'cardio' || record.data.deleted)) {
+      return 'Esta actividad ya no está disponible.';
+    }
+    const mode = formType === 'run' ? 'run' : values.get('mode');
     const date = values.get('date');
-    const startedAt = Number(form.dataset.started) || (date === today ? Date.now() : new Date(`${date}T12:00:00`).getTime());
+    const elapsed = Number(values.get('minutes')) * 60 + Number(values.get('seconds'));
+    if (elapsed < 1 || elapsed > 36000) return 'Ingresa una duración de entre 1 segundo y 600 minutos.';
+    const preserveStart = record?.data.date === date ? record.data.startedAt : 0;
+    const startedAt = Number(form.dataset.started) || preserveStart || (date === today ? Date.now() : new Date(`${date}T12:00:00`).getTime());
     const data = {
+      ...record?.data,
       date, title: CARDIO[mode], kind: 'cardio', mode, startedAt, endedAt: startedAt,
-      minutes: Number(values.get('minutes')), inGym: values.has('inGym'), entries: [],
+      minutes: elapsed / 60, inGym: values.has('inGym'), entries: [],
       distance: Number(values.get('distance')) || null, effort: Number(values.get('effort')) || null,
       ...(form.dataset.source ? { source: form.dataset.source, externalId: form.dataset.externalId } : {}),
     };
-    if (data.source && duplicateActivity(model.sessions, data)) return 'Esta actividad ya está en tu historial.';
-    store.save([{ id: data.externalId ? `import-${data.externalId}` : uid(), type: 'session', data }]);
+    if (data.source && duplicateActivity(model.sessions.filter(item => item.id !== record?.id), data)) return 'Esta actividad ya está en tu historial.';
+    const id = record?.id ?? (data.externalId ? `import-${data.externalId}` : uid());
+    if (!record && store.records[id]?.data.deleted) return 'Esta actividad está en Eliminados. Puedes restaurarla desde el historial.';
+    store.save([{ id, type: 'session', data }]);
+  }
+  if (formType === 'garmin-results') {
+    if (!user || garminPreview?.owner !== user.uid) return 'Vuelve a consultar Garmin con esta cuenta.';
+    const selected = new Set(values.getAll('activities'));
+    if (!selected.size) return 'Selecciona al menos una actividad.';
+    const updates = [];
+    for (const data of garminPreview.candidates) {
+      const id = `import-${data.externalId}`;
+      if (!selected.has(data.externalId) || store.records[id] || duplicateActivity([...model.sessions, ...updates], data)) continue;
+      updates.push({ id, type: 'session', data: { ...data, kind: 'cardio', title: CARDIO[data.mode], endedAt: data.startedAt, entries: [], inGym: false, effort: null } });
+    }
+    if (updates.length) store.save(updates);
+    garminPreview = undefined;
+    go('historial');
   }
 }
 
@@ -699,7 +897,7 @@ document.addEventListener('submit', event => {
   const error = submitDialog(form, values, context());
   if (error) return formError(error);
   dialog.close();
-  notice(form.dataset.form === 'cardio' ? 'Actividad registrada.' : 'Cambios guardados.');
+  notice(['cardio', 'run'].includes(form.dataset.form) ? 'Actividad registrada.' : 'Cambios guardados.');
 });
 
 document.addEventListener('change', event => {
@@ -778,6 +976,8 @@ async function initializeAuth() {
       expandedEntry = '';
       quickId = '';
       quickDraft = {};
+      progressPeriod = '';
+      garminPreview = undefined;
       drafts.clear();
       openHistory.clear();
       render();

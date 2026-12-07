@@ -1,5 +1,6 @@
 import { EXERCISES } from './catalog.mjs';
 import { dateKey, displayWeight } from './model.mjs';
+import { t } from './i18n.mjs';
 
 const nodes = (element, tag) => [...element.getElementsByTagNameNS('*', tag)];
 const first = (element, tag) => nodes(element, tag)[0]?.textContent.trim();
@@ -64,7 +65,7 @@ export async function readActivityFile(file, source) {
   if (!Number.isFinite(summary.startedAt) || !Number.isFinite(summary.seconds) || summary.seconds <= 0) {
     throw Error('El archivo debe incluir la fecha y la duración del entrenamiento.');
   }
-  const minutes = Math.max(1, Math.round(summary.seconds / 60));
+  const minutes = Math.max(1, Math.round(summary.seconds)) / 60;
   if (minutes > 600) throw Error('El prototipo admite actividades de hasta 600 minutos.');
   const km = Math.round(summary.meters / 10) / 100;
   if (Number.isFinite(km) && km > 1000) throw Error('La distancia del archivo supera el rango del prototipo.');
@@ -88,13 +89,13 @@ export function duplicateActivity(existing, candidate) {
 
 export function stravaSummary(session, sets, units, includeDetails) {
   const activeSets = sets.filter(({ data }) => !data.warmup);
-  const lines = [session.data.title, `${session.data.minutes ? `${session.data.minutes} min · ` : ''}${activeSets.length} series de trabajo`];
+  const lines = [session.data.title, `${session.data.minutes ? `${session.data.minutes} min · ` : ''}${t('{n} series de trabajo', { n: activeSets.length })}`];
   for (const entry of session.data.entries) {
     const completed = activeSets.filter(({ data }) => data.entryId === entry.id);
     if (!completed.length) continue;
     const detail = includeDetails ? completed.map(({ data }) => `${displayWeight(data.weight, units)} ${units} × ${data.reps}`).join(', ')
-      : `${completed.length} ${completed.length === 1 ? 'serie' : 'series'}`;
-    lines.push(`${EXERCISES[entry.exerciseId].name}: ${detail}`);
+      : t(completed.length === 1 ? '{n} serie' : '{n} series', { n: completed.length });
+    lines.push(`${t(EXERCISES[entry.exerciseId]?.name ?? entry.exerciseId)}: ${detail}`);
   }
   return lines.join('\n');
 }

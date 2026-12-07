@@ -30,6 +30,14 @@ export function login(locale) {
 
 export function logout() { return signOut(auth); }
 
+export async function garminActivities() {
+  const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js');
+  const call = httpsCallable(getFunctions(app), 'garminActivities', { timeout: 30000 });
+  const { data } = await call();
+  if (!Array.isArray(data)) throw new Error('Invalid Garmin response');
+  return data;
+}
+
 export function recordsFor(uid) {
   const records = collection(db, 'users', uid, 'training');
   return {

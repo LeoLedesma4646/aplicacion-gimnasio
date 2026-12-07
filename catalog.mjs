@@ -80,6 +80,7 @@ const routineVariants = [
   ['seated-calf', 'Elevación de talones sentado', 'machine', 'accessory', ['calves'], [], 5],
   ['low-incline-machine', 'Press de pecho en máquina con inclinación baja', 'machine', 'push', ['chest'], ['shoulders', 'triceps'], 2.5],
   ['low-step-up', 'Subida a cajón bajo con apoyo', 'body', 'squat', ['quads', 'glutes'], ['adductors', 'calves'], 0],
+  ['smith-split-squat', 'Sentadilla dividida con apoyo en Smith', 'machine', 'squat', ['quads', 'glutes'], ['adductors'], 2.5],
   ['hammer-curl', 'Curl martillo con mancuernas', 'dumbbell', 'accessory', ['biceps'], ['forearms'], 1],
   ['single-cable-lateral', 'Elevación lateral unilateral en polea', 'cable', 'accessory', ['shoulders'], ['traps'], 1.25],
   ['rope-pushdown', 'Extensión de tríceps con cuerda', 'cable', 'accessory', ['triceps'], [], 2.5],
