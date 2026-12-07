@@ -99,6 +99,22 @@ main:focus { outline: none; }
 .trend-card > span { grid-column: 1; }
 .trend-card > svg { grid-column: 2; grid-row: 1 / span 2; }
 .trend-values { max-height: 16rem; overflow: auto; }
+.usage-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; margin: 0; }
+.usage-kpis > div { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.usage-kpis dt { color: var(--muted); font-size: .84rem; }
+.usage-kpis dd { margin: 2px 0 0; color: var(--ink); font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.usage-trend { display: flex; gap: 3px; height: 92px; border-bottom: 1px solid var(--line); margin-top: 10px; }
+.usage-day { flex: 1 1 0; display: flex; align-items: flex-end; }
+.usage-day span { width: 100%; height: var(--usage-height); background: var(--accent); border-radius: 3px 3px 0 0; }
+.usage-trend-labels { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.usage-sections { padding: 0; margin: 8px 0 0; list-style: none; }
+.usage-sections li { display: grid; grid-template-columns: minmax(5rem, 1fr) minmax(2rem, 2fr) auto; gap: 8px; align-items: center; padding: 5px 0; }
+.usage-sections progress { width: 100%; }
+.usage-sections strong, .usage-table td { font-variant-numeric: tabular-nums; }
+.usage-table { max-height: 16rem; overflow: auto; border-bottom: 1px solid var(--line); margin-top: 8px; }
+.usage-table table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.usage-table th, .usage-table td { padding: 7px 8px; text-align: start; border-top: 1px solid var(--line); }
+.usage-table thead th { position: sticky; top: 0; background: var(--paper); }
 .progress-value { color: var(--muted); font-variant-numeric: tabular-nums; margin: 5px 0; }
 .progress-value b { color: var(--deep); font-size: clamp(1.65rem, 4.5vw, 2.45rem); font-weight: 600; }
 .progress-cards progress { width: 100%; height: 8px; accent-color: var(--accent); margin-top: 10px; }
@@ -234,6 +250,7 @@ figcaption { color: var(--muted); font-size: .76rem; margin-top: 3px; }
 .goal-callout { background: #edf6fd; color: var(--deep); padding: 13px; border-radius: 10px; line-height: 1.5; }
 
 dialog { width: min(560px, calc(100% - 26px)); max-height: calc(100dvh - 28px); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 0; box-shadow: 0 30px 90px #172d4140; }
+dialog:has(.usage-dashboard) { width: min(680px, calc(100% - 26px)); }
 dialog::backdrop { background: #182b3c7d; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 17px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; background: white; }
 .dialog-body { padding: 19px 20px 21px; display: grid; gap: 14px; }

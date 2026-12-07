@@ -6,6 +6,7 @@ import {
   exerciseTrends, kg, monday, planSettings, progression, quickExercises, readModel, readiness, sessionSets, settings,
 } from './model.mjs';
 import { createStore, readLocal, uid } from './store.mjs';
+import { createUsageClock, dashboardMarkup } from './usage.mjs';
 import {
   button, cardioOptions, checks, chrome, exerciseChoices, historyPage, icon, option,
   MEASUREMENTS, exerciseTrend, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, todayPage, tx,
@@ -27,6 +28,11 @@ let quickDraft = {};
 let progressPeriod = '';
 let user = null;
 let firebase;
+let accountFeatures;
+let garminAllowed = false;
+let featuresRevision = 0;
+const usage = createUsageClock();
+let usageScreen = 'hoy';
 let authPhase = 'starting';
 let toastTimer;
 let store = createStore({ change: storeChanged });
@@ -126,7 +132,77 @@ function accountDialog() {
   const data = readLocal().records;
   const pending = Object.values(data).some(record => !record.data.deleted && !store.records[record.id]);
   openDialog('Mi cuenta', `<div class="stack"><p><strong>${safe(user.displayName || t('Cuenta de Google'))}</strong></p><p class="small muted">${safe(user.email)}</p><p class="small muted">${tx(store.status().label)}</p></div>
-    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
+    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Métricas de uso', 'usage-settings', { variant: 'outline' })}${accountFeatures?.admin ? button('Panel de uso', 'usage-dashboard', { variant: 'soft', symbol: 'trend' }) : ''}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
+}
+
+async function readAccountFeatures(consent) {
+  const owner = user?.uid;
+  if (!owner || !firebase) return undefined;
+  const revision = ++featuresRevision;
+  const next = await firebase.usageSettings(consent);
+  if (user?.uid !== owner || revision !== featuresRevision) return undefined;
+  if (next.consent !== accountFeatures?.consent) usage.reset(performance.now(), document.hasFocus());
+  accountFeatures = next;
+  return next;
+}
+
+async function usageSettingsDialog() {
+  openDialog('Métricas de uso', `<p>${tx('Cargando métricas de uso…')}</p>`);
+  const original = dialog.firstElementChild;
+  let data;
+  try { data = await readAccountFeatures(); } catch { /* The app works when the server is unavailable. */ }
+  if (!dialog.open || dialog.firstElementChild !== original) return;
+  if (!data) return openDialog('Métricas de uso', `<p>${tx('Las métricas aún no están disponibles.')}</p>${button('Atrás', 'account', { variant: 'outline' })}`);
+  openDialog('Métricas de uso', `<p>${tx('Puedes compartir el tiempo activo y las secciones que visitas. El administrador ve estos datos con un ID de cuenta, sin tu nombre, correo ni entrenamientos.')}</p>
+    <label class="checkbox"><input type="checkbox" name="consent"${data.consent ? ' checked' : ''}><span>${tx('Compartir métricas de uso')}</span></label>
+    <p class="small muted">${tx('Si lo desactivas, Serie deja de medir el uso futuro.')}</p>
+    <div class="dialog-actions">${button('Atrás', 'account', { variant: 'outline' })}${data.admin ? button('Panel de uso', 'usage-dashboard', { variant: 'soft' }) : ''}${submitButton()}</div>`, 'usage-settings');
+}
+
+async function saveUsageSettings(form, consent) {
+  const submit = form.querySelector('[type="submit"]');
+  submit.disabled = true;
+  try {
+    const data = await readAccountFeatures(consent);
+    if (!data || !dialog.open || !form.isConnected) return;
+    dialog.close();
+    notice('Cambios guardados.');
+  } catch {
+    if (dialog.open && form.isConnected) formError('No se pudo guardar tu preferencia. Inténtalo de nuevo.');
+  } finally { submit.disabled = false; }
+}
+
+async function usageDashboardDialog(days = 7) {
+  if (!accountFeatures?.admin) return;
+  openDialog('Panel de uso', `<p>${tx('Cargando métricas de uso…')}</p>`);
+  const original = dialog.firstElementChild;
+  const owner = user.uid;
+  try {
+    const data = await firebase.readUsage(days);
+    if (user?.uid === owner && dialog.open && dialog.firstElementChild === original) openDialog('Panel de uso', dashboardMarkup(data, days));
+  } catch {
+    if (user?.uid === owner && dialog.open && dialog.firstElementChild === original) openDialog('Panel de uso', `<p>${tx('Las métricas aún no están disponibles.')}</p>${button('Volver a cargar', 'usage-dashboard', { attrs: `data-days="${days}"` })}`);
+  }
+}
+
+function tickUsage() {
+  usage.tick(performance.now(), usageScreen, accountFeatures?.consent === true && document.visibilityState === 'visible' && document.hasFocus());
+  usageScreen = route();
+}
+
+async function flushUsage() {
+  tickUsage();
+  const sample = usage.drain();
+  if (!accountFeatures?.consent || !user || !navigator.onLine || document.visibilityState !== 'visible' || !document.hasFocus() || !Object.keys(sample).length) return;
+  const owner = user.uid;
+  const revision = featuresRevision;
+  try {
+    const result = await firebase.recordUsage(sample);
+    if (result.consent === false && user?.uid === owner && revision === featuresRevision) {
+      accountFeatures = { ...accountFeatures, consent: false };
+      usage.reset(performance.now());
+    }
+  } catch { /* Usage samples are discarded if they cannot be sent. */ }
 }
 
 function authMessage(error) {
@@ -429,12 +505,45 @@ function showGarmin(step = 'start') {
       <p>${tx('Garmin Personal permite consultar tus actividades cuando Serie ejecuta la sincronización. Para activarlo hace falta una clave del titular y un servidor privado.')}</p>
       <ol class="method"><li>${tx('En Garmin Connect Web, abre Clave de API personal.')}</li>
         <li>${tx('Revisa las condiciones, elige el vencimiento y crea la clave. Garmin la muestra una sola vez.')}</li>
-        <li>${tx('Guarda la clave en el gestor de secretos del servidor de Serie. No va en el navegador ni en el chat.')}</li>
+        <li>${tx('Guarda la clave desde tu cuenta de Serie. La app solo la envía al servidor para validar la conexión y guardarla.')}</li>
         <li>${tx('Una vez habilitada la conexión, consulta tus actividades y revisa lo que quieres importar.')}</li></ol>
-      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/app/settings/personalApiToken', 'Abrir Clave de API personal')}${button('Consultar Garmin ahora', 'garmin-pull')}</div>`,
+      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/app/settings/personalApiToken', 'Abrir Clave de API personal')}${garminAllowed ? button('Guardar o cambiar clave', 'garmin-key', { variant: 'outline' }) : ''}${button('Consultar Garmin ahora', 'garmin-pull')}</div>`,
   };
   if (step === 'import') return activitySources('garmin');
   openDialog('Sincronizar con Garmin', steps[step] ?? steps.start);
+  if (step === 'account' && firebase && user && !garminAllowed) {
+    const original = dialog.firstElementChild;
+    const owner = user.uid;
+    void firebase.garminEligibility().then(enabled => {
+      if (!enabled || user?.uid !== owner) return;
+      garminAllowed = true;
+      if (dialog.open && dialog.firstElementChild === original) showGarmin('account');
+    }).catch(() => {});
+  }
+}
+
+function garminKeyDialog() {
+  if (!garminAllowed) return;
+  openDialog('Clave personal de Garmin', `<p>${tx('Esta conexión pertenece a la cuenta de Google con la que entraste. La clave se guarda en el gestor de secretos y solo se usa en el servidor.')}</p>
+    ${field('Clave de API', 'key', '', 'type="password" required maxlength="1030" autocomplete="off" spellcheck="false"')}
+    <div class="dialog-actions">${button('Atrás', 'garmin-step', { variant: 'outline', attrs: 'data-step="account"' })}${submitButton('Validar y guardar clave')}</div>`, 'garmin-key');
+}
+
+async function saveGarminKey(form, key) {
+  if (!garminAllowed || !user) return;
+  const owner = user.uid;
+  const submit = form.querySelector('[type="submit"]');
+  form.elements.key.value = '';
+  submit.disabled = true;
+  try {
+    await firebase.saveGarminKey(key);
+    if (user?.uid !== owner || !dialog.open || !form.isConnected) return;
+    showGarmin('account');
+    notice('Clave de Garmin guardada.');
+  } catch (error) {
+    if (user?.uid !== owner || !dialog.open || !form.isConnected) return;
+    formError(error?.code === 'functions/invalid-argument' ? 'Garmin rechazó la clave. Revisa que esté completa y vigente.' : 'No se pudo guardar la clave de Garmin.');
+  } finally { submit.disabled = false; }
 }
 
 async function pullGarmin(control) {
@@ -506,6 +615,8 @@ function chooseDay(date) {
 
 const actions = {
   account: accountDialog,
+  'usage-settings': usageSettingsDialog,
+  'usage-dashboard'({ days }) { return usageDashboardDialog(days === '30' ? 30 : 7); },
   google: signIn,
   async logout() {
     try { await firebase.logout(); dialog.close(); notice('Cerraste tu sesión de Google.'); }
@@ -540,6 +651,7 @@ const actions = {
   garmin() { showGarmin(); },
   'garmin-step'({ step }) { showGarmin(step); },
   'garmin-pull'(_, control) { return pullGarmin(control); },
+  'garmin-key': garminKeyDialog,
   run: logRun,
   'run-goal': editRunGoal,
   frequent: editFrequent,
@@ -894,6 +1006,8 @@ document.addEventListener('submit', event => {
   if (form.dataset.form === 'set') return registerSet(form, values, context());
   if (form.dataset.form === 'quick-set') return registerQuickSet(form, values, context());
   if (form.dataset.form === 'import-activity') { void importActivity(form, values); return; }
+  if (form.dataset.form === 'usage-settings') { void saveUsageSettings(form, values.has('consent')); return; }
+  if (form.dataset.form === 'garmin-key') { void saveGarminKey(form, values.get('key')); return; }
   const error = submitDialog(form, values, context());
   if (error) return formError(error);
   dialog.close();
@@ -960,9 +1074,21 @@ document.addEventListener('toggle', event => {
   else openHistory.delete(id);
 }, true);
 
-window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); main.focus({ preventScroll: true }); });
+window.addEventListener('hashchange', () => { tickUsage(); render(); scrollTo(0, 0); main.focus({ preventScroll: true }); });
 window.addEventListener('online', () => store.retry());
 window.addEventListener('offline', renderChrome);
+window.addEventListener('focus', tickUsage);
+window.addEventListener('blur', tickUsage);
+document.addEventListener('visibilitychange', tickUsage);
+for (const event of ['pointerdown', 'keydown', 'wheel']) {
+  document.addEventListener(event, input => {
+    if (!input.isTrusted || !accountFeatures?.consent) return;
+    tickUsage();
+    usage.interact(performance.now());
+  }, { passive: true });
+}
+setInterval(tickUsage, 5000);
+setInterval(() => void flushUsage(), 60000);
 
 async function initializeAuth() {
   try {
@@ -972,6 +1098,15 @@ async function initializeAuth() {
       if (current?.uid === user?.uid) { renderChrome(); introduceIfNeeded(); return; }
       store.close();
       user = current;
+      accountFeatures = undefined;
+      garminAllowed = false;
+      featuresRevision += 1;
+      usage.reset(performance.now());
+      if (dialog.querySelector('.usage-dashboard, [data-form="garmin-key"], [data-form="usage-settings"]')) dialog.close();
+      if (user) {
+        void readAccountFeatures().catch(() => {});
+        void firebase.registerUsageAccount(user.uid).catch(() => {});
+      }
       store = createStore({ userId: user?.uid, transport: user ? firebase.recordsFor(user.uid) : undefined, change: storeChanged });
       expandedEntry = '';
       quickId = '';

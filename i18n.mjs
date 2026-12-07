@@ -1,5 +1,6 @@
 import { UI_COPY } from './ui-copy.mjs';
 import { UI_LOCALES } from './ui-locales.mjs';
+import { ACCOUNT_COPY } from './account-copy.mjs';
 
 export const LANGUAGES = {
   es: 'Español', en: 'English', 'zh-Hans': '简体中文', hi: 'हिन्दी', ar: 'العربية',
@@ -186,7 +187,9 @@ export function t(key, values = {}) {
   const previous = Object.hasOwn(rows, key) ? rows[key] : [];
   const extra = Object.hasOwn(UI_COPY, key) ? UI_COPY[key] : {};
   const localized = Object.hasOwn(UI_LOCALES, key) ? UI_LOCALES[key][language] : '';
-  const phrase = language === 'es' ? key : extra[language] || localized || previous[codes.indexOf(language) - 1] || extra.en || previous[0] || key;
+  const position = codes.indexOf(language) - 1;
+  const account = Object.hasOwn(ACCOUNT_COPY, key) ? ACCOUNT_COPY[key][position] : '';
+  const phrase = language === 'es' ? key : account || extra[language] || localized || previous[position] || extra.en || previous[0] || key;
   return String(phrase).replace(/\{([a-z]+)\}/g, (original, name) => Object.hasOwn(values, name) ? values[name] : original);
 }
 

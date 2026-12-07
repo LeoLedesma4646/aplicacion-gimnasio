@@ -3,9 +3,10 @@ import {
   getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
-  collection, doc, initializeFirestore, onSnapshot, persistentLocalCache,
-  persistentMultipleTabManager, writeBatch,
+  collection, doc, getDocFromServer, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager,
+  runTransaction, serverTimestamp, setDoc, writeBatch,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { addSample, dayKey, dayMs, parseSample, summarizeUsage, usageWindow } from './usage-data.mjs';
 
 // Public web configuration. Data access is controlled by Firebase Authentication and Firestore rules.
 const config = {
@@ -30,12 +31,106 @@ export function login(locale) {
 
 export function logout() { return signOut(auth); }
 
-export async function garminActivities() {
+async function callServer(name, payload) {
   const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js');
-  const call = httpsCallable(getFunctions(app), 'garminActivities', { timeout: 30000 });
-  const { data } = await call();
+  const call = httpsCallable(getFunctions(app), name, { timeout: 30000 });
+  const { data } = await call(payload);
+  return data;
+}
+
+export async function garminActivities() {
+  const data = await callServer('garminActivities');
   if (!Array.isArray(data)) throw new Error('Invalid Garmin response');
   return data;
+}
+
+export function saveGarminKey(key) { return callServer('garminSaveKey', { key }); }
+export async function garminEligibility() { return (await callServer('garminEligibility')).enabled === true; }
+
+export async function registerUsageAccount(uid) {
+  const ref = doc(db, 'usageAccounts', uid);
+  await runTransaction(db, async transaction => {
+    if (!(await transaction.get(ref)).exists()) transaction.set(ref, { firstSeenAt: serverTimestamp() });
+  });
+}
+
+export async function usageSettings(consent) {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign-in required');
+  const preference = doc(db, 'usagePreferences', uid);
+  if (consent !== undefined) await setDoc(preference, { consent });
+  const [role, settings] = await Promise.all([getDocFromServer(doc(db, 'usageAdmins', uid)), getDocFromServer(preference)]);
+  return { consent: settings.data()?.consent === true, admin: role.exists() };
+}
+
+export async function recordUsage(screens) {
+  const uid = auth.currentUser?.uid;
+  const sample = parseSample(screens);
+  if (!uid || !sample) throw new Error('Invalid usage sample');
+  const now = Date.now();
+  const slot = Math.floor(now / 60_000);
+  const day = Math.floor(now / dayMs);
+  const pref = doc(db, 'usagePreferences', uid);
+  const ref = doc(db, 'usageDays', `${uid}_${day}`);
+  return runTransaction(db, async transaction => {
+    if ((await transaction.get(pref)).data()?.consent !== true) return { consent: false };
+    const next = addSample((await transaction.get(ref)).data(), day, uid, slot, sample);
+    if (next) transaction.set(ref, next);
+    return { consent: true };
+  });
+}
+
+async function usageId(uid) {
+  const bytes = new TextEncoder().encode(`serie-uso\0${uid}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, value => value.toString(16).padStart(2, '0')).join('');
+}
+
+const fieldFilter = (fieldPath, op, value) => ({ fieldFilter: { field: { fieldPath }, op, value } });
+const from = collectionId => [{ collectionId }];
+
+function usageQuery(token, method, body) {
+  return fetch(`https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents:${method}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(15000),
+  }).then(response => {
+    if (!response.ok) throw new Error('Usage query failed');
+    return response.json();
+  });
+}
+
+async function countUsageAccounts(token, where) {
+  const result = await usageQuery(token, 'runAggregationQuery', {
+    structuredAggregationQuery: { structuredQuery: { from: from('usageAccounts'), where }, aggregations: [{ count: {}, alias: 'accounts' }] },
+  });
+  return Number(result.find(item => item.result)?.result.aggregateFields.accounts.integerValue ?? 0);
+}
+
+export async function readUsage(days) {
+  const window = usageWindow(Date.now(), days);
+  const account = auth.currentUser;
+  if (!account || !window) throw new Error('Invalid usage request');
+  const token = await account.getIdToken();
+  const start = Date.parse(window.start);
+  const end = Date.parse(window.end);
+  const [total, registered, usage] = await Promise.all([
+    countUsageAccounts(token),
+    countUsageAccounts(token, fieldFilter('firstSeenAt', 'GREATER_THAN_OR_EQUAL', { timestampValue: new Date(start).toISOString() })),
+    usageQuery(token, 'runQuery', { structuredQuery: { from: from('usageDays'), where: { compositeFilter: {
+      op: 'AND', filters: [
+        fieldFilter('day', 'GREATER_THAN_OR_EQUAL', { integerValue: String(start / dayMs) }),
+        fieldFilter('day', 'LESS_THAN_OR_EQUAL', { integerValue: String(end / dayMs) }),
+      ],
+    } } } }),
+  ]);
+  const ids = new Map();
+  const rows = await Promise.all(usage.filter(item => item.document).map(async ({ document: { fields } }) => {
+    const uid = fields.account.stringValue;
+    if (!ids.has(uid)) ids.set(uid, usageId(uid));
+    const screens = Object.fromEntries(Object.entries(fields.screens.mapValue.fields).map(([name, value]) => [name, Number(value.integerValue)]));
+    return { screens, seconds: Number(fields.seconds.integerValue), day: dayKey(Number(fields.day.integerValue) * dayMs), account: await ids.get(uid) };
+  }));
+  return { total, registered, ...summarizeUsage(rows, window) };
 }
 
 export function recordsFor(uid) {
