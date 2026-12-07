@@ -30,6 +30,7 @@ let user = null;
 let firebase;
 let accountFeatures;
 let garminAllowed = false;
+let garminHasKey = false;
 let featuresRevision = 0;
 const usage = createUsageClock();
 let usageScreen = 'hoy';
@@ -503,12 +504,13 @@ function showGarmin(step = 'start', unavailable = false) {
     if (!checking) return;
     const original = dialog.firstElementChild;
     const owner = user.uid;
-    const finish = enabled => {
-      if (user?.uid !== owner) return;
-      garminAllowed = enabled;
-      if (dialog.open && dialog.firstElementChild === original) showGarmin('account', !enabled);
+    const finish = state => {
+      if (user?.uid !== owner || !dialog.open || dialog.firstElementChild !== original) return;
+      garminAllowed = state.enabled;
+      garminHasKey = state.hasKey;
+      showGarmin('account', !garminAllowed);
     };
-    void firebase.garminEligibility().then(finish, () => finish(false));
+    void firebase.garminEligibility().then(finish, () => finish({ enabled: false, hasKey: false }));
     return;
   }
   const steps = {
@@ -526,14 +528,14 @@ function showGarmin(step = 'start', unavailable = false) {
         <li>${tx('Revisa las condiciones, elige el vencimiento y crea la clave. Garmin la muestra una sola vez.')}</li>
         <li>${tx('Guarda la clave desde tu cuenta de Serie. La app solo la envía al servidor para validar la conexión y guardarla.')}</li>
         <li>${tx('Una vez habilitada la conexión, consulta tus actividades y revisa lo que quieres importar.')}</li></ol>
-      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/app/settings/personalApiToken', 'Abrir Clave de API personal')}${button('Guardar o cambiar clave', 'garmin-key', { variant: 'outline' })}${button('Consultar Garmin ahora', 'garmin-pull')}</div>`,
+      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/app/settings/personalApiToken', 'Abrir Clave de API personal')}${button('Guardar o cambiar clave', 'garmin-key', { variant: garminHasKey ? 'outline' : '' })}${garminHasKey ? button('Consultar Garmin ahora', 'garmin-pull') : ''}</div>`,
   };
   openDialog('Sincronizar con Garmin', steps[step] ?? steps.start);
 }
 
 function garminKeyDialog() {
   if (!garminAllowed) return;
-  openDialog('Clave personal de Garmin', `<p>${tx('Esta conexión pertenece a la cuenta de Google con la que entraste. La clave se guarda en el gestor de secretos y solo se usa en el servidor.')}</p>
+  openDialog('Clave personal de Garmin', `<p>${tx('Serie guarda tu clave cifrada, vinculada a tu cuenta de Google, y la usa en el servidor para consultar Garmin.')}</p>
     ${field('Clave de API', 'key', '', 'type="password" required maxlength="1030" autocomplete="off" spellcheck="false"')}
     <div class="dialog-actions">${button('Atrás', 'garmin-step', { variant: 'outline', attrs: 'data-step="account"' })}${submitButton('Validar y guardar clave')}</div>`, 'garmin-key');
 }
@@ -546,7 +548,9 @@ async function saveGarminKey(form, key) {
   submit.disabled = true;
   try {
     await firebase.saveGarminKey(key);
-    if (user?.uid !== owner || !dialog.open || !form.isConnected) return;
+    if (user?.uid !== owner) return;
+    garminHasKey = true;
+    if (!dialog.open || !form.isConnected) return;
     showGarmin('account');
     notice('Clave de Garmin guardada.');
   } catch (error) {
@@ -571,6 +575,7 @@ async function pullGarmin(control) {
   } catch (error) {
     if (!control.isConnected) return;
     const code = error?.code?.split('/').at(-1);
+    if (code === 'invalid-argument') return notice('Garmin rechazó la clave. Revisa que esté completa y vigente.');
     notice(code === 'permission-denied' || code === 'failed-precondition'
       ? 'La conexión de Garmin aún no está autorizada para esta cuenta.'
       : 'La consulta a Garmin no está disponible. Puedes importar TCX o GPX.');
@@ -1110,6 +1115,7 @@ async function initializeAuth() {
       user = current;
       accountFeatures = undefined;
       garminAllowed = false;
+      garminHasKey = false;
       featuresRevision += 1;
       usage.reset(performance.now());
       if (dialog.querySelector('.usage-dashboard, [data-form="garmin-key"], [data-form="usage-settings"]')) dialog.close();

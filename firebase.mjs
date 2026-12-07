@@ -19,6 +19,7 @@ const config = {
 const app = initializeApp(config);
 const auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+const garminWorkerUrl = 'https://serie-garmin.leonardo-ledesma-castro.workers.dev';
 
 export function observeUser(next, error) { return onAuthStateChanged(auth, next, error); }
 
@@ -31,21 +32,41 @@ export function login(locale) {
 
 export function logout() { return signOut(auth); }
 
-async function callServer(name, payload, timeout = 30000) {
-  const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js');
-  const call = httpsCallable(getFunctions(app), name, { timeout });
-  const { data } = await call(payload);
+async function callGarmin(path, method, key, timeout) {
+  const account = auth.currentUser;
+  if (!account) throw new Error('Sign-in required');
+  const token = await account.getIdToken();
+  if (auth.currentUser?.uid !== account.uid) throw new Error('Account changed');
+  const response = await fetch(new URL(path, garminWorkerUrl), {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(key === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    body: key === undefined ? undefined : JSON.stringify({ key }),
+    credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(timeout),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    const codes = ['permission-denied', 'failed-precondition', 'invalid-argument'];
+    const error = new Error('Garmin connection failed');
+    error.code = `functions/${codes.includes(data.code) ? data.code : 'unavailable'}`;
+    throw error;
+  }
   return data;
 }
 
 export async function garminActivities() {
-  const data = await callServer('garminActivities');
+  const data = await callGarmin('/activities', 'GET', undefined, 22000);
   if (!Array.isArray(data)) throw new Error('Invalid Garmin response');
   return data;
 }
 
-export function saveGarminKey(key) { return callServer('garminSaveKey', { key }); }
-export async function garminEligibility() { return (await callServer('garminEligibility', undefined, 8000)).enabled === true; }
+export function saveGarminKey(key) {
+  return callGarmin('/key', 'POST', key, 22000);
+}
+
+export async function garminEligibility() {
+  const data = await callGarmin('/eligibility', 'GET', undefined, 8000);
+  return { enabled: data.enabled === true, hasKey: data.hasKey === true };
+}
 
 export async function registerUsageAccount(uid) {
   const ref = doc(db, 'usageAccounts', uid);
