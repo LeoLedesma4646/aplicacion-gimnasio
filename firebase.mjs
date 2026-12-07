@@ -31,9 +31,9 @@ export function login(locale) {
 
 export function logout() { return signOut(auth); }
 
-async function callServer(name, payload) {
+async function callServer(name, payload, timeout = 30000) {
   const { getFunctions, httpsCallable } = await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js');
-  const call = httpsCallable(getFunctions(app), name, { timeout: 30000 });
+  const call = httpsCallable(getFunctions(app), name, { timeout });
   const { data } = await call(payload);
   return data;
 }
@@ -45,7 +45,7 @@ export async function garminActivities() {
 }
 
 export function saveGarminKey(key) { return callServer('garminSaveKey', { key }); }
-export async function garminEligibility() { return (await callServer('garminEligibility')).enabled === true; }
+export async function garminEligibility() { return (await callServer('garminEligibility', undefined, 8000)).enabled === true; }
 
 export async function registerUsageAccount(uid) {
   const ref = doc(db, 'usageAccounts', uid);

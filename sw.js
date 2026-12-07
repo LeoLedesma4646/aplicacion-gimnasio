@@ -1,4 +1,4 @@
-const CACHE = 'serie-app-v8';
+const CACHE = 'serie-app-v9';
 const base = self.registration.scope;
 const files = [
   'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs',

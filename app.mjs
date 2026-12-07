@@ -488,10 +488,29 @@ function activitySources(source = 'strava') {
     <div class="dialog-actions">${submitButton('Revisar archivo')}</div>`, 'import-activity');
 }
 
-function showGarmin(step = 'start') {
+function showGarmin(step = 'start', unavailable = false) {
   const next = (label, stage) => button(label, 'garmin-step', { attrs: `data-step="${stage}"` });
   const back = stage => button('Atrás', 'garmin-step', { variant: 'outline', attrs: `data-step="${stage}"` });
   const link = (url, label) => `<a class="btn soft" href="${url}" target="_blank" rel="noopener">${tx(label)}</a>`;
+  if (step === 'import') return activitySources('garmin');
+  if (step === 'account' && !garminAllowed) {
+    const checking = Boolean(user && firebase && !unavailable);
+    const message = checking ? 'Comprobando la conexión con Garmin…' : user
+      ? 'La conexión directa aún no está habilitada. El campo para la clave aparecerá cuando se active para tu cuenta.'
+      : 'Entra con Google para consultar la conexión de Garmin.';
+    openDialog('Sincronizar con Garmin', `<h3>${tx('Conexión por cuenta')}</h3><p role="status">${tx(message)}</p>
+      <div class="dialog-actions">${back('start')}${button('Empezar con Garmin', 'garmin-step', { variant: 'outline', attrs: 'data-step="activity"' })}${next('Importar TCX o GPX', 'import')}</div>`);
+    if (!checking) return;
+    const original = dialog.firstElementChild;
+    const owner = user.uid;
+    const finish = enabled => {
+      if (user?.uid !== owner) return;
+      garminAllowed = enabled;
+      if (dialog.open && dialog.firstElementChild === original) showGarmin('account', !enabled);
+    };
+    void firebase.garminEligibility().then(finish, () => finish(false));
+    return;
+  }
   const steps = {
     start: `<p>${tx('Puedes importar una actividad con un archivo TCX o GPX de Garmin Connect.')}</p>
       <div class="dialog-actions">${next('Empezar con Garmin', 'activity')}${next('Conexión por cuenta', 'account')}</div>`,
@@ -507,19 +526,9 @@ function showGarmin(step = 'start') {
         <li>${tx('Revisa las condiciones, elige el vencimiento y crea la clave. Garmin la muestra una sola vez.')}</li>
         <li>${tx('Guarda la clave desde tu cuenta de Serie. La app solo la envía al servidor para validar la conexión y guardarla.')}</li>
         <li>${tx('Una vez habilitada la conexión, consulta tus actividades y revisa lo que quieres importar.')}</li></ol>
-      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/app/settings/personalApiToken', 'Abrir Clave de API personal')}${garminAllowed ? button('Guardar o cambiar clave', 'garmin-key', { variant: 'outline' }) : ''}${button('Consultar Garmin ahora', 'garmin-pull')}</div>`,
+      <div class="dialog-actions">${back('start')}${link('https://connect.garmin.com/app/settings/personalApiToken', 'Abrir Clave de API personal')}${button('Guardar o cambiar clave', 'garmin-key', { variant: 'outline' })}${button('Consultar Garmin ahora', 'garmin-pull')}</div>`,
   };
-  if (step === 'import') return activitySources('garmin');
   openDialog('Sincronizar con Garmin', steps[step] ?? steps.start);
-  if (step === 'account' && firebase && user && !garminAllowed) {
-    const original = dialog.firstElementChild;
-    const owner = user.uid;
-    void firebase.garminEligibility().then(enabled => {
-      if (!enabled || user?.uid !== owner) return;
-      garminAllowed = true;
-      if (dialog.open && dialog.firstElementChild === original) showGarmin('account');
-    }).catch(() => {});
-  }
 }
 
 function garminKeyDialog() {
@@ -548,6 +557,7 @@ async function saveGarminKey(form, key) {
 
 async function pullGarmin(control) {
   if (!user || !firebase) return notice('Entra con Google para consultar la conexión de Garmin.');
+  if (!garminAllowed) return showGarmin('account');
   const owner = user.uid;
   control.disabled = true;
   try {
