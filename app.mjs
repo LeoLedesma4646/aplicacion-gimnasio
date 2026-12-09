@@ -765,10 +765,31 @@ const actions = {
     document.querySelector(`[data-action="map-mode"][data-mode="${mode}"]`)?.focus();
   },
   muscle({ muscle }, control) {
-    map.selected = map.selected === muscle ? '' : muscle;
-    const index = [...document.querySelectorAll(`[data-muscle="${muscle}"]`)].indexOf(control);
-    render();
-    document.querySelectorAll(`[data-muscle="${muscle}"]`)[index]?.focus();
+    const selected = control.getAttribute('aria-pressed') !== 'true';
+    const figure = control.closest('figure');
+    const figures = figure.parentElement;
+    const { view } = figure.dataset;
+    const bounds = figure.getBoundingClientRect();
+    const top = Math.round((control.getBoundingClientRect().top - bounds.top) / bounds.height * 100);
+    if (figures.closest('.map-panel')) {
+      map.selected = selected ? muscle : '';
+      map.selection = selected ? { view, top } : undefined;
+      render();
+      main.querySelector(`.map-panel [data-view="${view}"] [data-muscle="${muscle}"]`)?.focus({ preventScroll: true });
+      return;
+    }
+    const previous = figures.querySelector('[aria-pressed="true"]');
+    previous?.classList.remove('selected');
+    previous?.setAttribute('aria-pressed', 'false');
+    const activeLabel = figures.querySelector('.muscle-label:not([hidden])');
+    if (activeLabel) activeLabel.hidden = true;
+    if (!selected) return;
+    control.classList.add('selected');
+    control.setAttribute('aria-pressed', 'true');
+    const label = figure.querySelector('.muscle-label');
+    label.style.setProperty('--muscle-label-top', `${top}%`);
+    label.textContent = control.getAttribute('aria-label');
+    label.hidden = false;
   },
   'plan-edit'({ date }) { editPlan(date); },
   'plan-rest'({ date }) { store.save([savePlan(date, rest)]); dialog.close(); notice('Día marcado como descanso.'); },

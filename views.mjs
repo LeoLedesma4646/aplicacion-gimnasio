@@ -84,9 +84,13 @@ function zonesFor(entries) {
   return zones;
 }
 
-function atlas(model, zones, state, selected = '', scope = 'main') {
-  return `<div class="figures">${[['front', 'Frente'], ['back', 'Espalda']].map(([view, label]) =>
-    `<figure>${anatomy(view, zones, selected, state, model.profile.setup?.sex, scope)}<figcaption>${tx(label)}</figcaption></figure>`).join('')}</div>
+function atlas(model, zones, state, { selected = '', selection, scope = 'main' } = {}) {
+  return `<div class="figures">${[['front', 'Frente'], ['back', 'Espalda']].map(([view, label]) => {
+    const active = selected && selection?.view === view;
+    const labelState = active ? `style="--muscle-label-top: ${selection.top}%"` : 'hidden';
+    return `<figure data-view="${view}">${anatomy(view, zones, active ? selected : '', state, model.profile.setup?.sex, scope)}<figcaption>${tx(label)}</figcaption>
+      <span class="muscle-label" aria-hidden="true" ${labelState}>${active ? safe(muscleName(selected)) : ''}</span></figure>`;
+  }).join('')}</div>
     <div class="legend"><span><i class="swatch ${state}"></i>${tx('Trabajo directo')}</span><span><i class="swatch ${state} secondary"></i>${tx('Trabajo secundario')}</span></div>`;
 }
 
@@ -114,8 +118,8 @@ export function mapPanel({ model, plan, today, planDate, map }) {
     </div><select class="map-date" id="map-range" aria-label="${tx('Periodo del mapa muscular')}">
       ${option('today', 'Hoy', map.range)}${planned ? option('tomorrow', 'Mañana', map.range) + option('next', 'Próxima sesión', map.range) : option('week', 'Esta semana', map.range)}${map.range === 'date' ? option('date', formatDate(planDate, { day: 'numeric', month: 'short' }), map.range) : ''}
     </select></div>
-    ${atlas(model, zones, state, map.selected)}
-    <div class="map-detail" aria-live="polite">${map.selected ? `<h3>${tx(`Músculo: ${MUSCLES[map.selected]}`).replace(/^Músculo: /, '')}</h3>` : ''}
+    ${atlas(model, zones, state, map)}
+    <div class="map-detail" aria-live="polite">${map.selected ? `<h3>${safe(muscleName(map.selected))}</h3>` : ''}
       ${zone ? `<ul class="simple-list">${Object.entries(zone.exercises).map(([id, amount]) => `<li class="row small"><span>${tx(EXERCISES[id].name)}</span><span class="muted">${count(amount.direct || amount.secondary, amount.direct ? 'serie directa' : 'serie secundaria', amount.direct ? 'series directas' : 'series secundarias')}</span></li>`).join('')}</ul>` : `<p class="small muted">${safe(detail)}</p>`}
     </div></section>`;
 }
@@ -131,7 +135,7 @@ export function routinePreview(routine, model) {
   const entries = routine.data.entries.filter(entry => EXERCISES[entry.exerciseId]).map(entry =>
     ({ ...entry, target: entry.target ?? settings(EXERCISES[entry.exerciseId], model.profile) }));
   const attrs = `data-id="${routine.id}"`;
-  return `${atlas(model, zonesFor(entries.map(entry => ({ exerciseId: entry.exerciseId, sets: entry.target.sets }))), 'planned', '', 'routine')}
+  return `${atlas(model, zonesFor(entries.map(entry => ({ exerciseId: entry.exerciseId, sets: entry.target.sets }))), 'planned', { scope: 'routine' })}
     <ol class="simple-list">${entries.map(entry => `<li class="row"><div><strong>${tx(EXERCISES[entry.exerciseId].name)}</strong>
       ${entry.target.note ? `<p class="small muted">${safe(entry.target.note)}</p>` : ''}</div><span>${safe(targetText(entry.target, EXERCISES[entry.exerciseId]))}</span></li>`).join('')}</ol>
     <div class="dialog-actions">${button('Eliminar rutina', 'remove-record', { variant: 'danger', attrs })}${button('Editar rutina', 'routine-edit', { variant: 'outline', attrs })}
@@ -297,7 +301,7 @@ export function exerciseTrend(trend, model) {
   const units = model.profile.units;
   const points = trend.points.map(point => ({ ...point, weight: displayWeight(point.weight, units) }));
   const zones = zonesFor([{ exerciseId: trend.id, sets: 1 }]);
-  return `${atlas(model, zones, 'worked', '', 'trend')}
+  return `${atlas(model, zones, 'worked', { scope: 'trend' })}
     <p class="small muted">${safe(Object.keys(zones).map(id => t(`Músculo: ${MUSCLES[id]}`).replace(/^Músculo: /, '')).join(' · '))}</p>
     <h3>${tx('Carga máxima por día')} (${units})</h3>
     ${points.length ? `${weightChart(points)}

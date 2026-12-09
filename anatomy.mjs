@@ -50,8 +50,7 @@ export function anatomy(view, zones, selected, state, sex, context = 'main') {
       const zone = zones[id];
       const tone = zone?.direct ? 'direct' : zone?.secondary ? 'secondary' : 'quiet';
       const label = t(`Músculo: ${MUSCLES[id]}`).replace(/^Músculo: /, '');
-      const controls = context === 'main' ? ` tabindex="0" role="button" aria-label="${label}" aria-pressed="${id === selected}" data-action="muscle"` : '';
-      return `<g class="muscle ${tone}${id === selected ? ' selected' : ''}" data-muscle="${id}"${controls}><title>${label}</title>${shapes.map(d => `<path d="${d}"/>`).join('')}</g>`;
+      return `<g class="muscle ${tone}${id === selected ? ' selected' : ''}" data-muscle="${id}" tabindex="0" role="button" aria-label="${label}" aria-pressed="${id === selected}" data-action="muscle"><title>${label}</title>${shapes.map(d => `<path d="${d}"/>`).join('')}</g>`;
     }).join('')}
   </svg>`;
 }

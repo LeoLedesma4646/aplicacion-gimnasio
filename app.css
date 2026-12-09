@@ -199,6 +199,7 @@ main:focus { outline: none; }
 .map-date { min-height: 41px; border: 1px solid var(--line); background: white; padding: 4px 24px 4px 10px; border-radius: 9px; color: var(--ink); font-size: .86rem; }
 .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 12px 0 9px; text-align: center; padding: 12px 4px 9px; }
 figure { margin: 0; min-width: 0; }
+.figures figure { position: relative; }
 figcaption { color: var(--muted); font-size: .85rem; margin-top: 5px; }
 .anatomy { width: 100%; height: clamp(175px, 22vw, 295px); overflow: visible; --map-color: var(--planned); }
 .anatomy.worked { --map-color: var(--worked); }
@@ -208,14 +209,37 @@ figcaption { color: var(--muted); font-size: .85rem; margin-top: 5px; }
 .atlas-photo { pointer-events: none; }
 .muscle { fill: transparent; stroke: transparent; stroke-width: 4; stroke-linejoin: round; }
 .muscle[data-action] { cursor: pointer; }
-.muscle.direct { fill: var(--map-color); fill-opacity: .55; }
-.muscle.secondary { fill: var(--map-color); fill-opacity: .25; }
-.muscle.selected, .muscle[data-action]:hover, .muscle:focus-visible { stroke: var(--deep); stroke-opacity: 1; stroke-width: 8; outline: none; }
+.muscle.direct, .muscle.secondary { fill: var(--map-color); stroke: var(--map-color); stroke-opacity: .85; stroke-width: 5; }
+.muscle.direct { fill-opacity: .65; }
+.muscle.secondary { fill-opacity: .43; }
+.muscle.selected, .muscle:focus-visible { stroke: var(--deep); stroke-opacity: 1; stroke-width: 8; outline: none; }
+@media (hover: hover) {
+  .muscle[data-action]:hover { stroke: var(--deep); stroke-opacity: 1; stroke-width: 8; }
+}
+.muscle-label {
+  position: absolute;
+  z-index: 1;
+  top: max(30px, var(--muscle-label-top));
+  left: 50%;
+  transform: translate(-50%, -100%);
+  width: max-content;
+  max-width: 100%;
+  padding: 4px 9px;
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--deep);
+  font-size: .84rem;
+  font-weight: 600;
+  line-height: 1.2;
+  box-shadow: 0 2px 5px #194b3826;
+  pointer-events: none;
+}
 .legend { display: flex; flex-wrap: wrap; gap: 6px 13px; color: var(--muted); font-size: .75rem; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .swatch { height: 10px; width: 10px; border-radius: 3px; display: inline-block; background: var(--planned); opacity: .72; }
 .swatch.worked { background: var(--worked); }
-.swatch.secondary { opacity: .43; }
+.swatch.secondary { opacity: .56; }
 .map-detail { border-top: 1px solid var(--line); margin-top: 13px; padding-top: 12px; min-height: 60px; }
 .map-detail p { line-height: 1.45; margin-top: 3px; }
 .map-detail .simple-list > li { padding: 7px 0; }
