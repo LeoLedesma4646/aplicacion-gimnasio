@@ -85,6 +85,7 @@ const routineVariants = [
   ['single-cable-lateral', 'Elevación lateral unilateral en polea', 'cable', 'accessory', ['shoulders'], ['traps'], 1.25],
   ['rope-pushdown', 'Extensión de tríceps con cuerda', 'cable', 'accessory', ['triceps'], [], 2.5],
   ['pallof-press', 'Press Pallof', 'cable', 'core', ['obliques'], ['abs'], 2.5],
+  ['weighted-plank', 'Plancha con peso', 'body', 'core', ['abs'], ['obliques'], 2.5],
 ];
 
 export const EXERCISES = Object.fromEntries(entries.map(([id, name, equipment, pattern, primary, secondary, step]) => [
@@ -94,6 +95,9 @@ export const EXERCISES = Object.fromEntries(entries.map(([id, name, equipment, p
 for (const [id, name, equipment, pattern, primary, secondary, step] of routineVariants) {
   EXERCISES[id] = { id, name, equipment, pattern, primary, secondary, step, manualOnly: true };
 }
+
+// The saved set's integer value represents seconds for timed variants.
+EXERCISES['weighted-plank'].timed = true;
 
 export const CARDIO = { run: 'Corrida', bike: 'Bicicleta', walk: 'Caminata', tennis: 'Tenis', swim: 'Natación', other: 'Otro deporte' };
 

@@ -1,10 +1,11 @@
-const CACHE = 'serie-app-v10';
+const CACHE = 'serie-app-v16';
 const base = self.registration.scope;
 const files = [
   'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs',
   'i18n.mjs', 'ui-copy.mjs', 'ui-locales.mjs', 'account-copy.mjs', 'usage.mjs', 'usage-data.mjs', 'manifest.webmanifest', 'assets/serie-logo-negro.svg', 'assets/serie-logo-negro.png', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
-  'assets/anatomy-female-front.mjs', 'assets/anatomy-female-back.mjs', 'assets/body-female-front.webp', 'assets/body-female-back.webp',
-  'assets/body-front.webp', 'assets/body-back.webp', 'assets/plex-regular.woff2', 'assets/plex-semibold.woff2',
+  'assets/anatomy-female-front.mjs', 'assets/anatomy-female-back.mjs',
+  'assets/body-front.webp', 'assets/body-back.webp', 'assets/body-female-front.webp', 'assets/body-female-back.webp',
+  'assets/atlas-rostros-suaves.webp', 'assets/plex-regular.woff2', 'assets/plex-semibold.woff2',
 ];
 const sdk = ['app', 'auth', 'firestore'].map(name => `https://www.gstatic.com/firebasejs/13.4.0/firebase-${name}.js`);
 

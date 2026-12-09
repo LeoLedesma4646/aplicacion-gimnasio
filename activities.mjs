@@ -93,7 +93,7 @@ export function stravaSummary(session, sets, units, includeDetails) {
   for (const entry of session.data.entries) {
     const completed = activeSets.filter(({ data }) => data.entryId === entry.id);
     if (!completed.length) continue;
-    const detail = includeDetails ? completed.map(({ data }) => `${displayWeight(data.weight, units)} ${units} × ${data.reps}`).join(', ')
+    const detail = includeDetails ? completed.map(({ data }) => `${displayWeight(data.weight, units)} ${units} × ${data.reps}${EXERCISES[data.exerciseId]?.timed ? ' s' : ''}`).join(', ')
       : t(completed.length === 1 ? '{n} serie' : '{n} series', { n: completed.length });
     lines.push(`${t(EXERCISES[entry.exerciseId]?.name ?? entry.exerciseId)}: ${detail}`);
   }

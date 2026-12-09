@@ -7,6 +7,15 @@ export const DEFAULT_PROFILE = {
 };
 
 export const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+export const FULL_BODY_DAYS = [0, 2, 4];
+
+export function routineDay(title) {
+  return FULL_BODY_DAYS.find(day => title === `Full body · ${DAY_NAMES[day]}`) ?? -1;
+}
+
+export function fullBodyRoutines(model) {
+  return FULL_BODY_DAYS.map(day => model.routines.find(item => routineDay(item.data.title) === day)).filter(Boolean);
+}
 
 export function dateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -178,7 +187,7 @@ export function readiness(model, date) {
 
 export function settings(exercise, profile) {
   const goal = GOALS[profile.goal];
-  const [min, max] = exercise.pattern === 'accessory' && profile.goal === 'athletic' ? [8, 12] : goal.ranges;
+  const [min, max] = exercise.timed ? [30, 60] : exercise.pattern === 'accessory' && profile.goal === 'athletic' ? [8, 12] : goal.ranges;
   return { min, max, step: exercise.step, sets: goal.sets };
 }
 
@@ -190,7 +199,21 @@ export function exerciseHistory(model, exerciseId, exclude = '') {
     entry.push(set.data);
     bySession.set(set.data.sessionId, entry);
   }
-  return model.sessions.filter(({ id }) => bySession.has(id)).map(session => ({ session, sets: bySession.get(session.id) }));
+  return model.sessions.filter(({ id, data }) => data.kind === 'gym' && bySession.has(id))
+    .sort((a, b) => b.data.date.localeCompare(a.data.date) || latestFirst(a, b))
+    .map(session => ({ session, sets: bySession.get(session.id) }));
+}
+
+export function previousExerciseSessions(model, exerciseId, current, date) {
+  const through = current?.data.date ?? date;
+  return exerciseHistory(model, exerciseId, current?.id).filter(({ session }) => session.data.date < through
+    || session.data.date === through && (!current || session.data.startedAt < current.data.startedAt));
+}
+
+export function seriesReference(history, position) {
+  const latest = history[0];
+  const match = history.find(item => item.sets[position - 1]);
+  return { latest, match, set: match?.sets[position - 1] };
 }
 
 export function progression(model, exercise, target, exclude = '') {
@@ -287,6 +310,8 @@ export function suggestSession(model, date, work, position = 0, runBudget = null
 }
 
 export function planSettings(exercise, profile, plan) {
+  const routineTarget = plan?.routineTargets?.[exercise.id];
+  if (routineTarget) return routineTarget;
   const normal = settings(exercise, profile);
   return plan?.light ? { ...normal, sets: Math.min(2, normal.sets) } : normal;
 }
@@ -296,6 +321,8 @@ export function buildPlan(model, today = dateKey()) {
   const activity = activityStats(model, today);
   const first = monday(today);
   const plan = [];
+  const routines = fullBodyRoutines(model);
+  const byDay = new Map(routines.map(item => [routineDay(item.data.title), item]));
   for (let weekIndex = 0; weekIndex < 2; weekIndex++) {
     const start = addDays(first, 7 * weekIndex);
     const end = addDays(start, 6);
@@ -306,9 +333,10 @@ export function buildPlan(model, today = dateKey()) {
     if (weekIndex === 0 && activity.expectedKm > 0 && activity.km >= activity.expectedKm) runBudget = 0;
     const dates = Array.from({ length: 7 }, (_, index) => addDays(start, index));
     const custom = dates.filter(date => date >= today && !stats.visited.has(date) && model.overrides[date] && !model.overrides[date].rest);
-    const remaining = Math.max(0, target - visits.length - custom.length);
     const open = dates.filter(date => date >= today && !stats.visited.has(date) && !model.overrides[date]);
-    const regular = open.filter(date => available.includes(dayIndex(date)));
+    const fixed = new Set(open.filter(date => available.includes(dayIndex(date)) && byDay.has(dayIndex(date))));
+    const remaining = Math.max(0, target - visits.length - custom.length - fixed.size);
+    const regular = open.filter(date => !fixed.has(date) && available.includes(dayIndex(date)));
     const regularSet = new Set(regular.slice(0, remaining));
     for (const date of dates) {
       const saved = model.overrides[date];
@@ -320,13 +348,20 @@ export function buildPlan(model, today = dateKey()) {
         plan.push({ date, status: 'past', title: 'Sin visita registrada' });
         continue;
       }
-      if (saved?.rest || !saved && !regularSet.has(date)) {
+      const routine = saved ? routines.find(item => item.data.title === saved.title) : fixed.has(date) ? byDay.get(dayIndex(date)) : null;
+      if (saved?.rest || !saved && !routine && !regularSet.has(date)) {
         plan.push({ date, status: 'rest', title: 'Descanso' });
         continue;
       }
       const scheduledBefore = plan.filter(day => day.date >= start && day.date < date && (day.status === 'done' || day.status === 'scheduled')).length;
       const session = saved ? { ...saved, cardio: saved.cardio ?? null, reason: 'Sesión ajustada por ti.', custom: true }
-        : suggestSession(model, date, work, scheduledBefore, runBudget, date === today);
+        : routine ? { date, title: routine.data.title, reason: 'Tu rutina guardada.', custom: true,
+          exerciseIds: routine.data.entries.map(entry => entry.exerciseId), cardio: null, rest: false }
+          : suggestSession(model, date, work, scheduledBefore, runBudget, date === today);
+      if (routine) {
+        session.routineId = routine.id;
+        session.routineTargets = Object.fromEntries(routine.data.entries.map(entry => [entry.exerciseId, entry.target]));
+      }
       plan.push({ ...session, status: 'scheduled' });
       if (runBudget !== null && session.cardio?.mode === 'run') runBudget = Math.max(0, runBudget - 1);
       for (const id of session.exerciseIds) {

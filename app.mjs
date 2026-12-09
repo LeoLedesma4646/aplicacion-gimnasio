@@ -3,13 +3,13 @@ import { duplicateActivity, readActivityFile, stravaSummary } from './activities
 import { currentLocale, LANGUAGES, setLanguage, t } from './i18n.mjs';
 import {
   DAY_NAMES, activeSession, addDays, buildPlan, dateKey, displayWeight, formatDate,
-  exerciseTrends, kg, monday, planSettings, progression, quickExercises, readModel, readiness, sessionSets, settings,
+  exerciseHistory, exerciseTrends, kg, monday, planSettings, previousExerciseSessions, progression, quickExercises, readModel, readiness, sessionSets, settings,
 } from './model.mjs';
 import { createStore, readLocal, uid } from './store.mjs';
 import { createUsageClock, dashboardMarkup } from './usage.mjs';
 import {
   button, cardioOptions, checks, chrome, exerciseChoices, historyPage, icon, option,
-  MEASUREMENTS, exerciseTrend, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, todayPage, tx,
+  MEASUREMENTS, exerciseHistoryPanel, exerciseTrend, pastWorkoutPanel, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, todayPage, tx,
 } from './views.mjs';
 
 const main = document.querySelector('#main');
@@ -377,11 +377,13 @@ function showTrash() {
 }
 
 function importRoutines() {
-  if (!user || store.status().tone !== 'ok') {
-    notice('Entra con Google y espera a que tu cuenta se sincronice para importar tus rutinas.');
+  if (user && store.status().tone !== 'ok') {
+    notice('Tu cuenta debe estar sincronizada.');
     return;
   }
-  openDialog('Importar rutinas a mi cuenta', `<label class="field">${tx('Datos de rutinas en JSON')}<textarea name="payload" aria-label="${tx('Datos de rutinas en JSON')}" class="share-text" required></textarea></label><div class="dialog-actions">${submitButton('Guardar en mi cuenta')}</div>`, 'import-routines');
+  openDialog('Importar rutinas', `<label class="field">${tx('Archivo de rutinas')}<input name="routine-file" type="file" accept=".json,application/json"></label>
+    <details class="logger-options"><summary>${tx('Pegar JSON')}</summary><label class="field">${tx('Datos de rutinas en JSON')}<textarea name="payload" class="share-text"></textarea></label></details>
+    <div class="dialog-actions">${submitButton(user ? 'Guardar en mi cuenta' : 'Guardar rutinas')}</div>`, 'import-routines');
 }
 
 function prepareRoutineImport(input, model) {
@@ -392,22 +394,45 @@ function prepareRoutineImport(input, model) {
     throw Error('Incluye de una a diez rutinas y, si lo deseas, un objetivo válido.');
   }
   const titles = new Set(model.routines.map(item => item.data.title.toLowerCase()));
+  const inFile = new Set();
   return payload.routines.map(routine => {
     const title = typeof routine?.title === 'string' ? routine.title.trim() : '';
-    if (!title || title.length > 100 || titles.has(title.toLowerCase()) || !Array.isArray(routine.entries) || !routine.entries.length || routine.entries.length > 30) {
-      throw Error('Cada rutina necesita un nombre nuevo y al menos un ejercicio.');
+    const key = title.toLowerCase();
+    if (!title || title.length > 100 || inFile.has(key) || !Array.isArray(routine.entries) || !routine.entries.length || routine.entries.length > 30) {
+      throw Error('Cada rutina necesita un nombre distinto y al menos un ejercicio.');
     }
-    titles.add(title.toLowerCase());
+    inFile.add(key);
     const entries = routine.entries.map(exercise => {
       const { id, sets, min, max, note } = exercise ?? {};
-      if (typeof id !== 'string' || !Object.hasOwn(EXERCISES, id) || !Number.isInteger(sets) || sets < 1 || sets > 12 || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min || max > 50 || note != null && (typeof note !== 'string' || note.length > 250)) {
+      if (typeof id !== 'string' || !Object.hasOwn(EXERCISES, id) || !Number.isInteger(sets) || sets < 1 || sets > 12 || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min || max > (EXERCISES[id].timed ? 500 : 50) || note != null && (typeof note !== 'string' || note.length > 250)) {
         throw Error(t('Revisa el ejercicio {id} y sus series y repeticiones.', { id: id ?? '' }));
       }
       const target = { sets, min, max, step: EXERCISES[id].step, ...(note ? { note } : {}) };
       return entryFor(id, model.profile, target);
     });
-    return { id: uid(), type: 'routine', data: { title, entries } };
-  }).concat(payload.goal ? [{ id: 'profile', type: 'profile', data: { ...model.profile, goal: payload.goal } }] : []);
+    return titles.has(key) ? null : { id: uid(), type: 'routine', data: { title, entries } };
+  }).filter(Boolean).concat(payload.goal ? [{ id: 'profile', type: 'profile', data: { ...model.profile, goal: payload.goal } }] : []);
+}
+
+async function saveImportedRoutines(form, values) {
+  const destination = store;
+  const submit = form.querySelector('button[type="submit"]');
+  const file = values.get('routine-file');
+  submit.disabled = true;
+  try {
+    if (file?.size > 128 * 1024) throw Error('El archivo de rutinas es demasiado grande.');
+    const payload = file?.size ? await file.text() : values.get('payload');
+    if (!form.isConnected || !dialog.open || store !== destination) return;
+    if (user && store.status().tone !== 'ok') throw Error('Tu cuenta debe estar sincronizada.');
+    const records = prepareRoutineImport(payload, context().model);
+    if (records.length) store.save(records);
+    dialog.close();
+    notice(records.length ? 'Rutinas guardadas.' : 'Estas rutinas ya están guardadas.');
+  } catch (error) {
+    if (form.isConnected && dialog.open) formError(error.message);
+  } finally {
+    submit.disabled = false;
+  }
 }
 
 function editSet(record) {
@@ -415,7 +440,7 @@ function editSet(record) {
   const data = record.data;
   openDialog('Editar serie', `<p class="muted small">${safe(t(EXERCISES[data.exerciseId].name))}</p><div class="two-fields">
     ${field(t('Peso ({unit})', { unit: units }), 'weight', displayWeight(data.weight, units), `type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" required`)}
-    ${field('Repeticiones', 'reps', data.reps, 'type="number" inputmode="numeric" min="1" max="500" required')}</div>
+    ${field(EXERCISES[data.exerciseId].timed ? 'Segundos' : 'Repeticiones', 'reps', data.reps, 'type="number" inputmode="numeric" min="1" max="500" required')}</div>
     <label class="field">${tx('Tipo de serie')}<select name="warmup">${option('work', 'Trabajo', data.warmup ? 'warmup' : 'work')}${option('warmup', 'Calentamiento', data.warmup ? 'warmup' : 'work')}</select></label>
     <label class="field">${tx('Repeticiones en reserva')}<select name="rir" aria-label="${tx('Repeticiones en reserva')}">${option('', 'Sin registrar', data.rir === null ? '' : String(data.rir))}${Array.from({ length: 6 }, (_, index) => option(String(index), index === 5 ? '5 o más' : String(index), String(data.rir))).join('')}</select></label>
     <p class="small muted">${tx('Indica cuántas repeticiones más calculas que podías hacer con buena técnica.')}</p>
@@ -423,9 +448,11 @@ function editSet(record) {
 }
 
 function editTarget(entry, profile) {
-  const current = { ...settings(EXERCISES[entry.exerciseId], profile), ...entry.target };
-  openDialog('Objetivo del ejercicio', `<p class="muted small">${safe(t(EXERCISES[entry.exerciseId].name))}</p><div class="two-fields">
-    ${field('Repeticiones mínimas', 'min', current.min, 'type="number" min="1" max="50" required')}${field('Repeticiones máximas', 'max', current.max, 'type="number" min="1" max="50" required')}
+  const exercise = EXERCISES[entry.exerciseId];
+  const current = { ...settings(exercise, profile), ...entry.target };
+  const limit = `type="number" min="1" max="${exercise.timed ? 500 : 50}" required`;
+  openDialog('Objetivo del ejercicio', `<p class="muted small">${safe(t(exercise.name))}</p><div class="two-fields">
+    ${field(exercise.timed ? 'Segundos mínimos' : 'Repeticiones mínimas', 'min', current.min, limit)}${field(exercise.timed ? 'Segundos máximos' : 'Repeticiones máximas', 'max', current.max, limit)}
     ${field('Series de trabajo', 'sets', current.sets, 'type="number" min="1" max="12" required')}${field(t('Incremento ({unit})', { unit: profile.units }), 'step', displayWeight(current.step, profile.units), 'type="number" min="0" max="100" step="any" required')}</div><div class="dialog-actions">${submitButton()}</div>`, 'target', `data-id="${entry.id}"`);
 }
 
@@ -658,7 +685,7 @@ const actions = {
     quickDraft = {};
     if (pickingInDialog) dialog.close();
     render();
-    if (quickId) main.querySelector('.quick-form input')?.focus();
+    if (quickId) main.querySelector('.quick-form button[type="submit"]')?.focus({ preventScroll: true });
     else main.querySelector(`[data-action="quick-pick"][data-id="${id}"]`)?.focus();
   },
   recovery: recoveryDialog,
@@ -683,6 +710,32 @@ const actions = {
     const { model } = context();
     const trend = exerciseTrends(model).find(item => item.id === id);
     if (trend) openDialog(EXERCISES[id].name, exerciseTrend(trend, model));
+  },
+  'exercise-history'(selection) {
+    const { exercise, current, date } = selection;
+    if (!Object.hasOwn(EXERCISES, exercise)) return;
+    const { model } = context();
+    const history = date ? previousExerciseSessions(model, exercise, store.records[current], date) : exerciseHistory(model, exercise);
+    const wasOpen = dialog.open;
+    openDialog(EXERCISES[exercise].name, exerciseHistoryPanel(history, model, selection));
+    if (wasOpen) dialog.querySelector('[aria-pressed="true"], summary')?.focus();
+  },
+  'exercise-history-session'(selection) {
+    const { model } = context();
+    const session = model.sessions.find(item => item.id === selection.id && item.data.kind === 'gym');
+    if (session) {
+      openDialog(session.data.title, pastWorkoutPanel(session, model, selection), '', '', true);
+      dialog.querySelector('#dialog-title').tabIndex = -1;
+      dialog.querySelector('#dialog-title').focus();
+    }
+  },
+  'use-history-weight'({ entry, weight, quick }) {
+    const form = main.querySelector(`[data-form="${quick === 'true' ? 'quick-set' : 'set'}"][data-entry="${CSS.escape(entry)}"]`);
+    const input = form?.elements.namedItem('weight');
+    if (!input) return;
+    input.value = weight;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus({ preventScroll: true });
   },
   'activity-edit'({ id }) { editActivity(store.records[id]); },
   'remove-record'({ id }) { confirmRemove(store.records[id]); },
@@ -807,9 +860,11 @@ function registerSet(form, values, view) {
   const entry = session?.data.entries.find(item => item.id === form.dataset.entry);
   if (!entry || !values.get('weight')) return;
   const actual = setValues(values, model.profile.units);
-  const last = model.series.filter(item => item.data.entryId === entry.id).at(-1);
-  if (last && Date.now() - last.data.at < 550 && last.data.weight === actual.weight && last.data.reps === actual.reps && last.data.warmup === actual.warmup) return;
-  drafts.set(entry.id, { weight: values.get('weight'), reps: values.get('reps'), warmup: values.get('warmup') });
+  const entries = sessionSets(model, session.id).filter(item => item.data.entryId === entry.id);
+  if (entries.filter(item => !item.data.warmup).length + 1 !== Number(form.dataset.position)) return;
+  const last = entries.at(-1)?.data;
+  if (actual.warmup && last?.warmup && Date.now() - last.at < 550 && last.weight === actual.weight && last.reps === actual.reps) return;
+  drafts.delete(entry.id);
   store.save([{ id: uid(), type: 'set', data: { ...actual, sessionId: session.id, entryId: entry.id, exerciseId: entry.exerciseId, rir: null, at: Date.now() } }]);
   map.mode = 'worked';
   map.range = 'today';
@@ -831,16 +886,16 @@ function registerQuickSet(form, values, view) {
   if (!shown && day.entries.length >= 30) return notice('La sesión llegó al máximo de ejercicios.');
   const preset = model.routines.flatMap(record => record.data.entries).find(entry => entry.exerciseId === exerciseId);
   const entry = shown ?? entryFor(exerciseId, model.profile, preset?.target);
-  const prior = sessionSets(model, sessionId).filter(record => record.data.entryId === entry.id).at(-1)?.data;
-  if (prior && at - prior.at < 550 && prior.reps === actual.reps && prior.weight === actual.weight && !prior.warmup) return;
+  const work = sessionSets(model, sessionId).filter(record => record.data.exerciseId === exerciseId && !record.data.warmup);
+  if (work.length + 1 !== Number(form.dataset.position)) return;
   const changed = shown ? [] : [{ id: sessionId, type: 'session', data: { ...day, entries: [...day.entries, entry] } }];
   changed.push({ id: uid(), type: 'set', data: { ...actual, sessionId, entryId: entry.id, exerciseId, rir: null, at } });
   quickDraft = {};
+  drafts.delete(entry.id);
   store.save(changed);
   map.mode = 'worked';
   map.range = 'today';
   render();
-  main.querySelector('.quick-form input')?.focus();
   notice('Serie registrada.');
 }
 
@@ -861,11 +916,6 @@ function submitDialog(form, values, view) {
   const { model, today, session, plan, stats } = view;
   const formType = form.dataset.form;
   const record = store.records[form.dataset.id];
-  if (formType === 'import-routines') {
-    if (!user || store.status().tone !== 'ok') return 'Tu cuenta debe estar sincronizada.';
-    try { store.save(prepareRoutineImport(values.get('payload'), model)); }
-    catch (error) { return error.message; }
-  }
   if (formType === 'preferences') return savePreferences(values, view);
   if (formType === 'profile') {
     saveSetup(model.profile, readSetup(values, model.profile.setup));
@@ -1020,6 +1070,7 @@ document.addEventListener('submit', event => {
   const values = new FormData(form);
   if (form.dataset.form === 'set') return registerSet(form, values, context());
   if (form.dataset.form === 'quick-set') return registerQuickSet(form, values, context());
+  if (form.dataset.form === 'import-routines') { void saveImportedRoutines(form, values); return; }
   if (form.dataset.form === 'import-activity') { void importActivity(form, values); return; }
   if (form.dataset.form === 'usage-settings') { void saveUsageSettings(form, values.has('consent')); return; }
   if (form.dataset.form === 'garmin-key') { void saveGarminKey(form, values.get('key')); return; }
@@ -1118,7 +1169,7 @@ async function initializeAuth() {
       garminHasKey = false;
       featuresRevision += 1;
       usage.reset(performance.now());
-      if (dialog.querySelector('.usage-dashboard, [data-form="garmin-key"], [data-form="usage-settings"]')) dialog.close();
+      if (dialog.querySelector('.usage-dashboard, .exercise-history-list, .past-workout, [data-form="import-routines"], [data-form="garmin-key"], [data-form="usage-settings"]')) dialog.close();
       if (user) {
         void readAccountFeatures().catch(() => {});
         void firebase.registerUsageAccount(user.uid).catch(() => {});

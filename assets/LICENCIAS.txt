@@ -1,6 +1,6 @@
 MuscleMap
 https://github.com/Jsplice/MuscleMap
-Body renderings in grayscale and SVG geometry adapted from the male and female front and back assets.
+Original body renderings in grayscale and active SVG geometry adapted from the male and female front and back assets.
 
 MIT License
 
@@ -36,6 +36,15 @@ Scope of this license:
   maintainer's own prompts) and manually edited. They are released under MIT as
   well — free to use, copy, modify, and redistribute. See ASSET_PROVENANCE.md
   for details.
+
+Serie atlas portraits
+The archived file ../../archivo/atlas-rostros.png was made in built-in ImageGen using the two original front views as references for head proportions.
+Prompt:
+Use case: scientific-educational. Create one transparent square 1024x1024 PNG sprite sheet with two separate flat front-facing adult HEAD portraits for the existing Serie workout muscle diagram, evenly spaced horizontally in two equal cells at centers x=256 and x=768, with their eyes level. First reference guides the head proportions of the left portrait, second guides the head proportions of the right portrait. Draw ONLY a head in each cell, from hair or crown to chin, with a very short neck if necessary; no shoulders, no clothes, no bodies, no backdrop, no letters. Each portrait completely within its own half, occupying about 340 px width and 545 px height, both with the same vertical bounds in the central horizontal band. Left: adult masculine face with a short, close-cropped tidy warm brown hair shape and gently rounded jaw. Right: adult feminine face with a simple tied-back medium warm brown hair shape and gently rounded jaw. Faces human, relaxed, quietly friendly expressions with a small closed-mouth smile, light almond eyes and soft brows; approachable adult physiotherapy handbook illustrations. Flat inked shapes, no gradients or shadows, no highlights or realistic texture, warm VERY LIGHT skin palette (#f0dece, #f6e7dc), muted warm brown details (#8d6f5d) and fine contour line (#b89883). Extremely restrained anatomical editorial illustration, understated adult not cartoon mascot, not emoji, not 3D, not glossy, not photorealistic, no hard sculpted cheek shadows, no metallic gray. These will be small heads on body charts. Actual alpha background, wide transparent gap.
+
+atlas-rostros-suaves.webp uses built-in ImageGen to edit the faces in a two-up crop of the original front views. Serie applies the new expressions inside the original face contours.
+Prompt:
+Edit the supplied monochrome anatomical app artwork. Return one 1024 by 512 wide PNG, using the same crop, split, scale and exact positions as the supplied 1024×512 two-up image: general anatomical mannequin on left, female mannequin on right. Change ONLY the inner faces, keeping their outer head silhouette, ears, necks, shoulders, existing hair (left stays bald, right stays exactly as shown), all head sizes and positions, white background and framing fixed. Give each face a very slight, approachable closed-mouth smile, relaxed brow, softer eye sockets and cheeks, a calm forward gaze and delicate human features that will remain legible in a 20px-wide app illustration. The exact positions of eyes, nose, and chin should match the reference so the edited image can be composited back onto the original. Use softly lit, satin light neutral gray material, muted highlights and mild dark detail for eyes and mouth. Maintain a natural adult anatomical diagram look, understated and friendly. No skin hue, no white face, no dark/black face, no lipstick, no teeth, no lines dividing the artwork, no lettering or added objects. Preserve each half and their center positions.
 
 IBM Plex Sans
 https://github.com/IBM/plex
