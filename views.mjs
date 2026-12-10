@@ -346,7 +346,7 @@ function calendarPanel(model, today, calendarOffset, calendarDate) {
       ${button('Mes siguiente', 'calendar-month', { variant: 'outline', symbol: 'chevron', iconOnly: true, attrs: 'data-step="1"', disabled: calendarOffset === 0 })}
     </div>
     <div class="calendar-grid">
-      ${DAY_NAMES.map((name, index) => `<span class="calendar-weekday" title="${tx(name)}">${safe(formatDate(addDays(monday(start), index), { weekday: 'short' }))}</span>`).join('')}
+      ${DAY_NAMES.map((name, index) => `<span class="calendar-weekday" title="${safe(weekdayName(index))}">${safe(formatDate(addDays(monday(start), index), { weekday: 'short' }))}</span>`).join('')}
       ${'<span aria-hidden="true"></span>'.repeat(leading)}
       ${days.map(day => {
         const current = day.date === today ? ' aria-current="date"' : '';
@@ -453,7 +453,7 @@ export function todayPage(context) {
       ${(todayPlan || todayRoutine) && !session ? button('Sesión libre', 'free-start', { variant: 'subtle' }) : ''}
       ${button('Registrar corrida', 'run', { variant: 'outline', symbol: 'clock' })}
       ${button('Cardio o deporte', 'cardio', { variant: 'subtle', attrs: todayPlan?.cardio ? `data-mode="${todayPlan.cardio.mode}" data-minutes="${todayPlan.cardio.minutes}"` : '' })}</div>
-    ${fullBody.length && !session ? `<div class="routine-days" aria-label="${tx('Mis rutinas')}">${fullBody.map(item => button(DAY_NAMES[routineDay(item.data.title)], 'routine-view', { variant: 'ghost-light', attrs: `data-id="${item.id}"${item === todayRoutine ? ' aria-current="date"' : ''}` })).join('')}</div>` : ''}
+    ${fullBody.length && !session ? `<div class="routine-days" aria-label="${tx('Mis rutinas')}">${fullBody.map(item => button(weekdayName(routineDay(item.data.title)), 'routine-view', { variant: 'ghost-light', attrs: `data-id="${item.id}"${item === todayRoutine ? ' aria-current="date"' : ''}` })).join('')}</div>` : ''}
     </section>${quickLog(context)}<section class="panel"><div class="panel-head"><div><h2>${tx('Esta semana')}</h2><p class="small muted">${tx('{done} de {target} días de gimnasio', { done: stats.current.length, target: stats.desired })}</p></div><a class="btn soft" href="#plan">${tx('Ver plan')}${icon('chevron')}</a></div>
     ${weekStrip(plan, today, '')}<p class="week-note">${stats.habitual === null ? tx('Frecuencia inicial según tus días disponibles.') : tx('Ritmo habitual: {days} por semana', { days: count(stats.habitual, 'día') })}</p>
     ${activity.runs || activity.sports ? `<p class="week-note">${activity.runs ? `${count(activity.runs, 'corrida')}${activity.km ? ` · ${distance(activity.km)} km` : ''}` : ''}${activity.runs && activity.sports ? ' · ' : ''}${activity.sports ? count(activity.sports, 'sesión de otros deportes', 'sesiones de otros deportes') : ''}</p>` : ''}</section>
@@ -496,6 +496,12 @@ export function planTitle(day) {
   if (day?.custom) return day.title;
   if (day?.focus?.length) return new Intl.ListFormat(currentLocale(), { type: 'conjunction' }).format(day.focus.map(id => muscleName(id)));
   return t(day?.title ?? 'Descanso');
+}
+
+// Day 0 is Monday. 2026-01-05 was a Monday; the browser names the day in the interface language.
+function weekdayName(day) {
+  const name = formatDate(addDays('2026-01-05', day), { weekday: 'long' });
+  return name.charAt(0).toLocaleUpperCase(currentLocale()) + name.slice(1);
 }
 
 function muscleName(id) { return t(`Músculo: ${MUSCLES[id]}`).replace(/^Músculo: /, ''); }
