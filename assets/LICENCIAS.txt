@@ -46,6 +46,24 @@ atlas-rostros-suaves.webp uses built-in ImageGen to edit the faces in a two-up c
 Prompt:
 Edit the supplied monochrome anatomical app artwork. Return one 1024 by 512 wide PNG, using the same crop, split, scale and exact positions as the supplied 1024×512 two-up image: general anatomical mannequin on left, female mannequin on right. Change ONLY the inner faces, keeping their outer head silhouette, ears, necks, shoulders, existing hair (left stays bald, right stays exactly as shown), all head sizes and positions, white background and framing fixed. Give each face a very slight, approachable closed-mouth smile, relaxed brow, softer eye sockets and cheeks, a calm forward gaze and delicate human features that will remain legible in a 20px-wide app illustration. The exact positions of eyes, nose, and chin should match the reference so the edited image can be composited back onto the original. Use softly lit, satin light neutral gray material, muted highlights and mild dark detail for eyes and mouth. Maintain a natural adult anatomical diagram look, understated and friendly. No skin hue, no white face, no dark/black face, no lipstick, no teeth, no lines dividing the artwork, no lettering or added objects. Preserve each half and their center positions.
 
+Guías de ejercicios de Serie
+
+Las ilustraciones WebP que muestran las dos posturas vienen de Open Exercise
+Illustrations, por Marvin Nazari, bajo CC0 1.0. Copia utilizada: 2786aefa4b36a08faeca8114e0d1eb0af3ef6732.
+https://github.com/MarvinNazari/exercise-images
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Las fotografías triceps-*.jpg y rope-pushdown-*.jpg vienen de Free Exercise DB,
+publicado por yuhonas bajo The Unlicense. Copia utilizada: 1932bd844ae839ec2d9bcdc95be43f49636ee0d4.
+https://github.com/yuhonas/free-exercise-db
+https://unlicense.org/
+
+Las imágenes de la subida a cajón bajo con apoyo, la sentadilla dividida,
+la sentadilla dividida en Smith y la plancha con peso se crearon con ImageGen
+para Serie. Las tres primeras muestran dos posiciones lado a lado, con los pies
+y la trayectoria del ejercicio a la vista. La última muestra la postura de una
+plancha sobre antebrazos de perfil con un disco plano sobre la espalda.
+
 IBM Plex Sans
 https://github.com/IBM/plex
 

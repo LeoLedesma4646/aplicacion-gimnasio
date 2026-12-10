@@ -1,8 +1,9 @@
 import { anatomy } from './anatomy.mjs';
 import { CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
 import { currentLocale, t } from './i18n.mjs';
+import { exerciseGuide } from './exercise-guides.mjs';
 import {
-  DAY_NAMES, FULL_BODY_DAYS, addDays, athleticLabel, cardioLabel, dayIndex, displayWeight, exerciseHistory, formatDate, fullBodyRoutines,
+  DAY_NAMES, FULL_BODY_DAYS, activityCalendar, addDays, athleticLabel, cardioLabel, dayIndex, displayWeight, exerciseHistory, formatDate, fullBodyRoutines,
   exertionLoad, exerciseTrends, monday, muscleWork, planSettings, progressPeriods, progression, quickExercises, sessionCompletion, sessionSets, settings,
   latestWeightReference, previousExerciseSessions, routineDay, seriesReference, weeklyRoutineCompletion,
 } from './model.mjs';
@@ -185,7 +186,8 @@ function seriesLogger({ model, current, today, exercise, entryId, target, sets, 
   return `<div class="logger-meta">
     <div><strong>${safe(title)}</strong><span class="logger-reference">${safe(previousText)}${earlier ? ` · ${safe(formatDate(match.session.data.date, { day: 'numeric', month: 'short' }))}` : ''}</span>
       ${initial?.detail ? `<span class="logger-reference">${safe(initial.detail)}</span>` : ''}</div>
-    ${button('Historial', 'exercise-history', { variant: 'outline', symbol: 'history', attrs })}</div>
+    <div class="logger-actions">${button('Ver técnica', 'exercise-guide', { variant: 'outline', attrs: `data-id="${exercise.id}"` })}
+      ${button('Historial', 'exercise-history', { variant: 'outline', symbol: 'history', attrs })}</div></div>
     ${latest && !latest.sets[position - 1] ? `<div class="logger-carry row"><span>${safe(formatDate(latest.session.data.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${safe(setsSummary(latest.sets, units))}</span>
     ${uniformWeight ? button(t('Usar {weight} {unit}', { weight: displayWeight(previous.weight, units), unit: units }), 'use-history-weight', { variant: 'soft', attrs: `data-entry="${entryId}" data-weight="${displayWeight(previous.weight, units)}" data-quick="${quick}"` }) : ''}</div>` : ''}
     <form class="set-form logger-form${quick ? ' quick-form' : ''}" data-form="${quick ? 'quick-set' : 'set'}" data-entry="${entryId}" data-position="${position}" aria-label="${safe(quick ? t('Serie {n}', { n: position }) : title)}">
@@ -233,6 +235,15 @@ export const MEASUREMENTS = {
 };
 
 const formatNumber = value => new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 }).format(value);
+
+export function techniquePanel(exercise) {
+  const { images, combined, wide, cue } = exerciseGuide(exercise.id, currentLocale());
+  const poses = images.length > 1 ? ['Inicio', 'Final'] : [combined ? 'Inicio y final' : 'Posición'];
+  return `<div class="technique-panel"><div class="technique-images${images.length === 1 ? ' single' : wide ? ' wide' : ''}">
+    ${images.map((src, index) => `<figure><img src="${src}" alt="${tx(exercise.name)} · ${tx(poses[index])}" decoding="async">
+      ${combined ? `<figcaption class="technique-pair"><span>${tx('Inicio')}</span><span>${tx('Final')}</span></figcaption>` : `<figcaption>${tx(poses[index])}</figcaption>`}</figure>`).join('')}</div>
+    ${cue ? `<p>${safe(cue)}</p>` : ''}</div>`;
+}
 
 function weightChart(points) {
     const range = points.slice(-40);
@@ -320,8 +331,37 @@ export function exerciseTrend(trend, model) {
     ${points.length ? `<h3 class="exercise-history-title">${tx('Historial')}</h3>${exerciseHistoryPanel(exerciseHistory(model, trend.id), model, { exercise: trend.id })}` : ''}`;
 }
 
+function calendarPanel(model, today, calendarOffset, calendarDate) {
+  const { start, leading, days } = activityCalendar(model, today, calendarOffset);
+  const gym = t('Gimnasio');
+  const run = t('Corrida');
+  const markers = day => [day.gym ? gym : '', day.run ? run : ''].filter(Boolean);
+  const selected = days.find(day => day.date === calendarDate && (day.gym || day.run));
+  return `<section class="panel activity-calendar" aria-labelledby="calendar-title">
+    <div class="panel-head"><h2 id="calendar-title">${tx('Calendario de actividad')}</h2></div>
+    <div class="calendar-month-nav">
+      ${button('Mes anterior', 'calendar-month', { variant: 'outline', symbol: 'chevron', iconOnly: true, attrs: 'data-step="-1"' })}
+      <strong aria-live="polite">${safe(formatDate(start, { month: 'long', year: 'numeric' }))}</strong>
+      ${button('Mes siguiente', 'calendar-month', { variant: 'outline', symbol: 'chevron', iconOnly: true, attrs: 'data-step="1"', disabled: calendarOffset === 0 })}
+    </div>
+    <div class="calendar-grid">
+      ${DAY_NAMES.map((name, index) => `<span class="calendar-weekday" title="${tx(name)}">${safe(formatDate(addDays(monday(start), index), { weekday: 'short' }))}</span>`).join('')}
+      ${'<span aria-hidden="true"></span>'.repeat(leading)}
+      ${days.map(day => {
+        const current = day.date === today ? ' aria-current="date"' : '';
+        if (!day.gym && !day.run) return `<span class="calendar-day"${current}>${formatNumber(day.day)}</span>`;
+        const label = [formatDate(day.date), ...markers(day)].join(' · ');
+        return `<button type="button" class="calendar-day" data-action="calendar-day" data-date="${day.date}" aria-label="${safe(label)}" aria-pressed="${day === selected}"${current}>
+          ${formatNumber(day.day)}<span class="calendar-marks" aria-hidden="true">${day.gym ? '<i class="calendar-dot gym"></i>' : ''}${day.run ? '<i class="calendar-dot run"></i>' : ''}</span></button>`;
+      }).join('')}
+    </div>
+    <div class="calendar-legend"><span><i class="calendar-dot gym"></i>${safe(gym)}</span><span><i class="calendar-dot run"></i>${safe(run)}</span></div>
+    ${selected ? `<p class="calendar-detail" aria-live="polite"><strong>${safe(formatDate(selected.date))}</strong><span>${safe(markers(selected).join(' · '))}</span></p>` : ''}
+  </section>`;
+}
+
 export function progressPage(view) {
-  const { model, today, stats, progressPeriod, progressExercise, routineWeek } = view;
+  const { model, today, stats, progressPeriod, progressExercise, routineWeek, calendarOffset = 0, calendarDate = '' } = view;
   const periods = progressPeriods(model, stats, today);
   const weights = model.measurements.filter(record => record.data.weight != null).map(record => record.data);
   const last = weights.at(-1);
@@ -389,7 +429,7 @@ export function progressPage(view) {
         <strong>${safe(formatDate(data.date, { year: 'numeric', day: 'numeric', month: 'short' }))}</strong>${button('Editar medidas', 'measure', { variant: 'outline', symbol: 'pencil', iconOnly: true, attrs: `data-id="${id}"` })}</div>
         <dl>${Object.entries(MEASUREMENTS).filter(([key]) => data[key] != null).map(([key, [label]]) => `<div><dt>${safe(t(label))}</dt><dd>${formatNumber(data[key])}</dd></div>`).join('')}</dl>
       </li>`).join('')}</ul>` : `<p class="empty">${safe(t('Todas las medidas son opcionales.'))}</p>`}</section>
-    </div>`;
+    </div>${calendarPanel(model, today, calendarOffset, calendarDate)}`;
 }
 
 export function todayPage(context) {
@@ -549,7 +589,8 @@ function exerciseCard(context, entry, index, sets) {
     ${open ? `<div class="exercise-body">
     ${seriesLogger({ model, current: session, today, exercise, entryId: entry.id, target, sets, draft, compact, warmup })}
     <details class="logger-options"><summary>${tx('Opciones del ejercicio')}</summary>
-      <div class="actions">${button('Editar objetivo', 'target-edit', { variant: 'outline', attrs: `data-id="${entry.id}"` })}${button('Subir ejercicio', 'entry-move', { variant: 'outline', symbol: 'up', iconOnly: true, disabled: index === 0, attrs: `data-id="${entry.id}" data-direction="-1"` })}${button('Bajar ejercicio', 'entry-move', { variant: 'outline', symbol: 'down', iconOnly: true, disabled: index === session.data.entries.length - 1, attrs: `data-id="${entry.id}" data-direction="1"` })}</div>
+      <div class="actions">${button('Editar objetivo', 'target-edit', { variant: 'outline', attrs: `data-id="${entry.id}"` })}${button('Subir ejercicio', 'entry-move', { variant: 'outline', symbol: 'up', iconOnly: true, disabled: index === 0, attrs: `data-id="${entry.id}" data-direction="-1"` })}${button('Bajar ejercicio', 'entry-move', { variant: 'outline', symbol: 'down', iconOnly: true, disabled: index === session.data.entries.length - 1, attrs: `data-id="${entry.id}" data-direction="1"` })}
+        ${sets.length ? '' : button('Quitar ejercicio', 'entry-remove', { variant: 'outline', attrs: `data-id="${entry.id}"` })}</div>
       <p class="small muted">${tx(exercise.equipment === 'dumbbell' ? 'peso por mancuerna' : exercise.equipment === 'body' ? 'carga añadida' : EQUIPMENT[exercise.equipment])}</p>
       ${target.note ? `<p class="small muted">${safe(target.note)}</p>` : ''}
       ${suggestion ? `<div class="suggestion"><div class="row"><strong>${tx(suggestion.label)}</strong>${suggestion.weight !== null && suggestion.kind !== 'hold' ? button('Usar sugerencia', 'apply-target', { variant: 'soft', attrs: `data-id="${entry.id}"` }) : ''}</div><p>${tx(suggestion.reason)}</p></div>` : ''}

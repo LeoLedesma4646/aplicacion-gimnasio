@@ -162,6 +162,22 @@ export function attendance(model) {
   )).map(({ data }) => data.date));
 }
 
+export function activityCalendar(model, today, offset = 0) {
+  const month = fromDate(today);
+  month.setDate(1);
+  month.setMonth(month.getMonth() + offset);
+  const start = dateKey(month);
+  month.setMonth(month.getMonth() + 1);
+  const length = fromDate(addDays(dateKey(month), -1)).getDate();
+  const gym = attendance(model);
+  const running = new Set(model.sessions.filter(({ data }) => data.kind === 'cardio' && data.mode === 'run' && data.endedAt).map(item => item.data.date));
+  const days = Array.from({ length }, (_, index) => {
+    const date = addDays(start, index);
+    return { date, day: index + 1, gym: date <= today && gym.has(date), run: date <= today && running.has(date) };
+  });
+  return { start, leading: dayIndex(start), days };
+}
+
 function recentMedian(items, start, oldest, amount) {
   const completeWeeks = Array.from({ length: 4 }, (_, index) => addDays(start, -7 * (index + 1)))
     .filter(week => oldest && week >= monday(oldest));

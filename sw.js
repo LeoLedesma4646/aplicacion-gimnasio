@@ -1,13 +1,14 @@
-const CACHE = 'serie-app-v21';
+const CACHE = 'serie-app-v22';
 const base = self.registration.scope;
 const files = [
-  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs',
+  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs', 'exercise-guides.mjs',
   'i18n.mjs', 'ui-copy.mjs', 'ui-locales.mjs', 'account-copy.mjs', 'usage.mjs', 'usage-data.mjs', 'manifest.webmanifest', 'assets/serie-logo-negro.svg', 'assets/serie-logo-negro.png', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
   'assets/anatomy-female-front.mjs', 'assets/anatomy-female-back.mjs',
   'assets/body-front.webp', 'assets/body-back.webp', 'assets/body-female-front.webp', 'assets/body-female-back.webp',
   'assets/atlas-rostros-suaves.webp', 'assets/plex-regular.woff2', 'assets/plex-semibold.woff2',
 ];
 const sdk = ['app', 'auth', 'firestore'].map(name => `https://www.gstatic.com/firebasejs/13.4.0/firebase-${name}.js`);
+const guideBase = new URL('assets/exercise-guides/', base).href;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -34,16 +35,17 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const isSdk = request.url.startsWith('https://www.gstatic.com/firebasejs/13.4.0/');
+  const isGuide = request.destination === 'image' && request.url.startsWith(guideBase);
   if (!request.url.startsWith(base) && !isSdk) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    if (isSdk) {
+    if (isSdk || isGuide) {
       const saved = await cache.match(request);
       if (saved) return saved;
     }
     try {
       const response = await fetch(request);
-      if (response.ok && (isSdk || request.mode === 'navigate' || files.some(file => request.url === new URL(file, base).href))) {
+      if (response.ok && (isSdk || isGuide || request.mode === 'navigate' || files.some(file => request.url === new URL(file, base).href))) {
         await cache.put(request, response.clone());
       }
       return response;

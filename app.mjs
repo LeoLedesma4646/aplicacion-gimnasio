@@ -9,7 +9,7 @@ import { createStore, readLocal, uid } from './store.mjs';
 import { createUsageClock, dashboardMarkup } from './usage.mjs';
 import {
   button, cardioOptions, checks, chrome, exerciseChoices, historyPage, icon, option,
-  MEASUREMENTS, exerciseHistoryPanel, exerciseTrend, pastWorkoutPanel, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, todayPage, tx,
+  MEASUREMENTS, exerciseHistoryPanel, exerciseTrend, pastWorkoutPanel, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, techniquePanel, todayPage, tx,
 } from './views.mjs';
 
 const main = document.querySelector('#main');
@@ -28,6 +28,8 @@ let quickDraft = {};
 let progressPeriod = '';
 let progressExercise = '';
 let routineWeek = '';
+let calendarOffset = 0;
+let calendarDate = '';
 let user = null;
 let firebase;
 let accountFeatures;
@@ -46,7 +48,7 @@ function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod, progressExercise, routineWeek };
+  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
 }
 
 function renderChrome() {
@@ -738,6 +740,20 @@ const actions = {
     const trend = exerciseTrends(model).find(item => item.id === id);
     if (trend) openDialog(EXERCISES[id].name, exerciseTrend(trend, model));
   },
+  'calendar-month'({ step }) {
+    calendarOffset = Math.min(0, calendarOffset + Number(step));
+    calendarDate = '';
+    render();
+    main.querySelector(`[data-action="calendar-month"][data-step="${calendarOffset === 0 ? '-1' : step}"]`)?.focus({ preventScroll: true });
+  },
+  'calendar-day'({ date }) {
+    calendarDate = calendarDate === date ? '' : date;
+    render();
+    main.querySelector(`[data-action="calendar-day"][data-date="${date}"]`)?.focus({ preventScroll: true });
+  },
+  'exercise-guide'({ id }) {
+    if (Object.hasOwn(EXERCISES, id)) openDialog(EXERCISES[id].name, techniquePanel(EXERCISES[id]));
+  },
   'exercise-history'(selection) {
     const { exercise, current, date } = selection;
     if (!Object.hasOwn(EXERCISES, exercise)) return;
@@ -863,6 +879,12 @@ const actions = {
     const { model, session } = context();
     const entry = session?.data.entries.find(item => item.id === id);
     if (entry) editTarget(entry, model.profile);
+  },
+  'entry-remove'({ id }) {
+    const { model, session } = context();
+    if (!session?.data.entries.some(entry => entry.id === id) || sessionSets(model, session.id).some(set => set.data.entryId === id)) return;
+    drafts.delete(id);
+    saveSession(session, { entries: session.data.entries.filter(entry => entry.id !== id) });
   },
   'set-edit'({ id }) { const record = store.records[id]; if (record) editSet(record); },
   'set-remove'({ id }) {
@@ -1234,6 +1256,8 @@ async function initializeAuth() {
       progressPeriod = '';
       progressExercise = '';
       routineWeek = '';
+      calendarOffset = 0;
+      calendarDate = '';
       garminPreview = undefined;
       drafts.clear();
       openHistory.clear();
