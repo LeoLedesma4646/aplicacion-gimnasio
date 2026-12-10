@@ -60,6 +60,7 @@ const entries = [
   ['lunge', 'Zancadas con mancuernas', 'dumbbell', 'squat', ['quads', 'glutes'], ['adductors'], 1],
   ['split-squat', 'Sentadilla dividida', 'body', 'squat', ['quads', 'glutes'], ['adductors'], 0],
   ['bridge', 'Puente de glúteos', 'body', 'hinge', ['glutes'], ['hamstrings'], 0],
+  ['back-extension', 'Extensión de espalda en banco a 45°', 'body', 'hinge', ['hamstrings', 'glutes'], ['lumbar'], 0],
   ['adduction', 'Aducción de cadera', 'machine', 'accessory', ['adductors'], [], 5],
   ['hip-abduction', 'Abducción de cadera en máquina', 'machine', 'accessory', ['glutes'], ['abductors'], 5],
   ['calf', 'Elevación de talones', 'machine', 'accessory', ['calves'], [], 5],
