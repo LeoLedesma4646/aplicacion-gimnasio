@@ -26,6 +26,7 @@ let historyFilter = '';
 let quickId = '';
 let quickDraft = {};
 let progressPeriod = '';
+let progressExercise = '';
 let user = null;
 let firebase;
 let accountFeatures;
@@ -44,7 +45,7 @@ function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod };
+  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod, progressExercise };
 }
 
 function renderChrome() {
@@ -393,7 +394,7 @@ function prepareRoutineImport(input, model) {
   if (!Array.isArray(payload?.routines) || !payload.routines.length || payload.routines.length > 10 || payload.goal && !Object.hasOwn(GOALS, payload.goal)) {
     throw Error('Incluye de una a diez rutinas y, si lo deseas, un objetivo válido.');
   }
-  const titles = new Set(model.routines.map(item => item.data.title.toLowerCase()));
+  const titles = new Map(model.routines.map(item => [item.data.title.toLowerCase(), item]));
   const inFile = new Set();
   return payload.routines.map(routine => {
     const title = typeof routine?.title === 'string' ? routine.title.trim() : '';
@@ -403,14 +404,31 @@ function prepareRoutineImport(input, model) {
     }
     inFile.add(key);
     const entries = routine.entries.map(exercise => {
-      const { id, sets, min, max, note } = exercise ?? {};
+      const { id, sets, min, max, note, reference } = exercise ?? {};
       if (typeof id !== 'string' || !Object.hasOwn(EXERCISES, id) || !Number.isInteger(sets) || sets < 1 || sets > 12 || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min || max > (EXERCISES[id].timed ? 500 : 50) || note != null && (typeof note !== 'string' || note.length > 250)) {
         throw Error(t('Revisa el ejercicio {id} y sus series y repeticiones.', { id: id ?? '' }));
       }
+      if (reference != null && (typeof reference.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(reference.date)
+        || !Number.isFinite(reference.weight) || reference.weight < 0 || reference.weight > 1000
+        || reference.detail != null && (typeof reference.detail !== 'string' || reference.detail.length > 150))) {
+        throw Error(t('Revisa la fecha y el peso de referencia de {id}.', { id }));
+      }
       const target = { sets, min, max, step: EXERCISES[id].step, ...(note ? { note } : {}) };
+      if (reference) target.reference = { date: reference.date, weight: reference.weight, ...(reference.detail ? { detail: reference.detail } : {}) };
       return entryFor(id, model.profile, target);
     });
-    return titles.has(key) ? null : { id: uid(), type: 'routine', data: { title, entries } };
+    const saved = titles.get(key);
+    if (!saved) return { id: uid(), type: 'routine', data: { title, entries } };
+    const references = new Map(entries.map(entry => [entry.exerciseId, entry.target.reference]));
+    let changed = false;
+    const updated = saved.data.entries.map(entry => {
+      const reference = references.get(entry.exerciseId);
+      const old = entry.target?.reference;
+      if (!reference || old && (old.date > reference.date || old.date === reference.date && old.weight === reference.weight && old.detail === reference.detail)) return entry;
+      changed = true;
+      return { ...entry, target: { ...entry.target, reference } };
+    });
+    return changed ? { id: saved.id, type: 'routine', data: { ...saved.data, entries: updated } } : null;
   }).filter(Boolean).concat(payload.goal ? [{ id: 'profile', type: 'profile', data: { ...model.profile, goal: payload.goal } }] : []);
 }
 
@@ -1132,6 +1150,11 @@ document.addEventListener('change', event => {
     render();
     document.querySelector('#history-filter')?.focus();
   }
+  if (event.target.id === 'progress-exercise') {
+    progressExercise = event.target.value;
+    render();
+    document.getElementById('progress-exercise')?.focus({ preventScroll: true });
+  }
 });
 
 function searchable(text) { return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase(); }
@@ -1200,6 +1223,7 @@ async function initializeAuth() {
       quickId = '';
       quickDraft = {};
       progressPeriod = '';
+      progressExercise = '';
       garminPreview = undefined;
       drafts.clear();
       openHistory.clear();

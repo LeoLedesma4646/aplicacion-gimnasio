@@ -86,6 +86,30 @@ export function sessionCompletion(model, session) {
   return { entries, target, completed, percent: target ? Math.round(completed * 100 / target) : null };
 }
 
+export function weeklyRoutineCompletion(model, today) {
+  const start = monday(today);
+  const week = model.sessions.filter(({ data }) => data.kind === 'gym' && data.date >= start && data.date <= today);
+  return fullBodyRoutines(model).map(routine => {
+    const { title, entries } = routine.data;
+    const expected = new Set(entries.map(entry => entry.exerciseId));
+    const finished = new Set();
+    for (const session of week.filter(item => item.data.title === title)) {
+      for (const entry of sessionCompletion(model, session).entries) {
+        if (expected.has(entry.exerciseId) && entry.target && entry.done >= entry.target) finished.add(entry.exerciseId);
+      }
+    }
+    return { title, done: finished.size, total: expected.size, percent: expected.size ? Math.round(100 * finished.size / expected.size) : 0 };
+  });
+}
+
+export function latestWeightReference(model, exerciseId, through) {
+  return model.routines.flatMap(routine => routine.data.entries)
+    .filter(entry => entry.exerciseId === exerciseId)
+    .map(entry => entry.target?.reference)
+    .filter(reference => reference?.date <= through)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+}
+
 export function exerciseTrends(model) {
   const sessions = new Map(model.sessions.map(session => [session.id, session]));
   const recorded = new Map();

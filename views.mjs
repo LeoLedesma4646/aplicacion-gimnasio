@@ -4,7 +4,7 @@ import { currentLocale, t } from './i18n.mjs';
 import {
   DAY_NAMES, FULL_BODY_DAYS, addDays, athleticLabel, cardioLabel, dayIndex, displayWeight, exerciseHistory, formatDate, fullBodyRoutines,
   exertionLoad, exerciseTrends, monday, muscleWork, planSettings, progressPeriods, progression, quickExercises, sessionCompletion, sessionSets, settings,
-  previousExerciseSessions, routineDay, seriesReference,
+  latestWeightReference, previousExerciseSessions, routineDay, seriesReference, weeklyRoutineCompletion,
 } from './model.mjs';
 
 const paths = {
@@ -161,23 +161,30 @@ function setsSummary(sets, units) {
 function seriesLogger({ model, current, today, exercise, entryId, target, sets, draft, quick = false, compact = false, blocked = false, warmup = '' }) {
   const units = model.profile.units;
   const position = sets.filter(item => !item.data.warmup).length + 1;
-  const history = previousExerciseSessions(model, exercise.id, current, today);
+  const reference = latestWeightReference(model, exercise.id, current?.data.date ?? today);
+  const earlierSessions = previousExerciseSessions(model, exercise.id, current, today);
+  const history = reference ? earlierSessions.filter(({ session }) => session.data.date >= reference.date) : earlierSessions;
   const { latest, match, set } = seriesReference(history, position);
   const fallback = !latest ? sets.findLast(item => !item.data.warmup)?.data : null;
   const source = set ?? fallback;
-  const weight = draft?.weight ?? (source ? displayWeight(source.weight, units) : exercise.equipment === 'body' && !exercise.timed ? 0 : '');
+  const initial = !latest && !source ? reference : null;
+  const referenceWeight = initial ? displayWeight(initial.weight, units) : null;
+  const weight = draft?.weight ?? (source ? displayWeight(source.weight, units) : referenceWeight ?? (exercise.equipment === 'body' && !exercise.timed ? 0 : ''));
   const reps = draft?.reps ?? source?.reps ?? target?.min ?? '';
   const previous = latest?.sets.at(-1);
   const uniformWeight = latest?.sets.every(item => item.weight === previous.weight);
   const earlier = match && match !== latest;
   const previousText = set ? t('Anterior · {set}', { set: seriesValue(set, units) })
-    : latest ? t('Sin referencia para esta serie') : t('Primera vez');
+    : latest ? t('Sin referencia para esta serie')
+      : fallback ? t('Esta sesión · {set}', { set: seriesValue(fallback, units) })
+        : initial ? t('WhatsApp · {weight} {unit}', { weight: formatNumber(referenceWeight), unit: units }) : t('Primera vez');
   const workTarget = target?.sets;
   const title = workTarget && position <= workTarget ? t('Serie {n} de {target}', { n: position, target: workTarget }) : t('Serie {n}', { n: position });
   const attrs = `data-exercise="${exercise.id}" data-current="${current?.id ?? ''}" data-date="${today}"`;
   const label = compact || quick ? 'Guardar serie' : 'Registrar serie';
   return `<div class="logger-meta">
-    <div><strong>${safe(title)}</strong><span class="logger-reference">${safe(previousText)}${earlier ? ` · ${safe(formatDate(match.session.data.date, { day: 'numeric', month: 'short' }))}` : ''}</span></div>
+    <div><strong>${safe(title)}</strong><span class="logger-reference">${safe(previousText)}${earlier ? ` · ${safe(formatDate(match.session.data.date, { day: 'numeric', month: 'short' }))}` : ''}</span>
+      ${initial?.detail ? `<span class="logger-reference">${safe(initial.detail)}</span>` : ''}</div>
     ${button('Historial', 'exercise-history', { variant: 'outline', symbol: 'history', attrs })}</div>
     ${latest && !latest.sets[position - 1] ? `<div class="logger-carry row"><span>${safe(formatDate(latest.session.data.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${safe(setsSummary(latest.sets, units))}</span>
     ${uniformWeight ? button(t('Usar {weight} {unit}', { weight: displayWeight(previous.weight, units), unit: units }), 'use-history-weight', { variant: 'soft', attrs: `data-entry="${entryId}" data-weight="${displayWeight(previous.weight, units)}" data-quick="${quick}"` }) : ''}</div>` : ''}
@@ -314,12 +321,18 @@ export function exerciseTrend(trend, model) {
 }
 
 export function progressPage(view) {
-  const { model, today, stats, progressPeriod } = view;
+  const { model, today, stats, progressPeriod, progressExercise } = view;
   const periods = progressPeriods(model, stats, today);
   const weights = model.measurements.filter(record => record.data.weight != null).map(record => record.data);
   const last = weights.at(-1);
   const runGoal = model.profile.setup?.runGoal ?? model.profile.onboarding?.runs ?? 0;
   const trends = exerciseTrends(model);
+  const routines = weeklyRoutineCompletion(model, today);
+  const recorded = trends.filter(item => item.count);
+  const selected = recorded.find(item => item.id === progressExercise) ?? recorded[0];
+  const units = model.profile.units;
+  const loads = selected?.points.map(point => ({ ...point, weight: displayWeight(point.weight, units) })) ?? [];
+  const latestLoad = loads.at(-1);
   return `<div class="heading"><div><h1>${safe(t('Mi progreso'))}</h1></div>${button('Idioma y perfil', 'profile', { variant: 'soft', symbol: 'user' })}</div>
     <section class="progress-cards" aria-label="${safe(t('Visitas de gimnasio'))}">
       ${[['week', 'Esta semana'], ['month', 'Este mes']].map(([key, heading]) => {
@@ -336,6 +349,10 @@ export function progressPage(view) {
     </section>
     <p class="progress-caption small muted">${safe(t('Meta de referencia según tu plan actual'))} · ${button('Cómo se calcula', 'method', { variant: 'subtle' })}</p>
     ${progressPeriod ? periodDetail(periods[progressPeriod], progressPeriod, view) : ''}
+    ${routines.length ? `<section class="panel routine-progress" aria-labelledby="routine-progress-title">
+      <div class="panel-head"><h2 id="routine-progress-title">${tx('Rutinas de esta semana')}</h2></div>
+      <ul>${routines.map(item => `<li><div class="row"><strong>${safe(item.title)}</strong><b>${formatNumber(item.percent)}%</b></div>
+        ${trainingProgress(item.title, item.done, item.total)}<span class="small muted">${tx('{done} de {total} ejercicios completos', { done: formatNumber(item.done), total: formatNumber(item.total) })}</span></li>`).join('')}</ul></section>` : ''}
     <section class="panel progress-run"><div class="panel-head"><div><h2>${tx('Carrera')}</h2><p class="small muted">${formatNumber(periods.week.km)} km · ${tx('Esta semana')}</p></div>
       ${button('Registrar corrida', 'run', { symbol: 'plus' })}</div>
       <div class="actions">${button('Editar meta de corridas', 'run-goal', { variant: 'outline', symbol: 'tune' })}${button('Sincronizar con Garmin', 'garmin', { variant: 'outline', symbol: 'sync' })}</div></section>
@@ -343,6 +360,13 @@ export function progressPage(view) {
       ${trends.length ? `<div class="trend-grid">${trends.map(item => `<button type="button" class="trend-card" data-action="exercise-trend" data-id="${item.id}">
         <strong>${tx(EXERCISES[item.id].name)}</strong><span class="small muted">${item.count ? count(item.count, 'sesión', 'sesiones') : tx('Sin series de trabajo registradas')}</span>${icon('chevron')}</button>`).join('')}</div>`
         : `<p class="empty">${tx('Agrega ejercicios a una rutina o registra una serie para ver su progreso.')}</p>`}</section>
+    <section class="panel exercise-weight-progress" aria-labelledby="exercise-weight-title">
+      <div class="panel-head"><h2 id="exercise-weight-title">${tx('Evolución de carga')}</h2></div>
+      ${selected ? `<label class="field">${tx('Ejercicio registrado')}<select id="progress-exercise">${recorded.map(item => option(item.id, EXERCISES[item.id].name, selected.id)).join('')}</select></label>
+        <div aria-live="polite"><div class="row exercise-weight-summary"><span class="small muted">${tx('Carga máxima por día')}</span>
+          <strong>${formatNumber(latestLoad.weight)} ${units} <span class="small muted">· ${safe(formatDate(latestLoad.date, { day: 'numeric', month: 'short' }))}</span></strong></div>
+          ${weightChart(loads)}${loads.length === 1 ? `<p class="small muted">${tx('Registra otra sesión para ver la evolución.')}</p>` : ''}</div>`
+        : `<p class="empty">${tx('Registra una serie de trabajo para ver tu progreso en este ejercicio.')}</p>`}</section>
     <div class="dashboard progress-board">
       <section class="panel"><div class="panel-head"><h2>${safe(t('Peso en el tiempo'))}</h2>${button('Agregar medidas', 'measure', { symbol: 'plus' })}</div>
       ${last ? `<p class="small muted">${safe(t('Peso más reciente'))}</p><p class="progress-value"><b>${formatNumber(last.weight)}</b> kg</p>${weightChart(weights)}` : `<p class="empty">${safe(t('Aún no hay pesos registrados.'))}</p>`}</section>

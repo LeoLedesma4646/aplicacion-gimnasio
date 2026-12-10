@@ -190,6 +190,14 @@ const rows = {
   'Usa la misma carga y suma una repetición en una serie si mantienes la técnica.': ['Use the same load and add one rep to a set if you can maintain good form.', '保持相同负重。如果动作仍然标准，试着在其中一组多做一次。'],
   'Mantén la carga': ['Keep the same weight', '保持当前负重'],
   'Usar sugerencia': ['Use suggestion', '应用建议'],
+  'Rutinas de esta semana': ['This week’s routines', '本周训练计划', 'इस हफ़्ते की दिनचर्या', 'روتين هذا الأسبوع', 'Programmes de la semaine', 'এই সপ্তাহের রুটিন', 'Rotinas desta semana', 'Rutinitas minggu ini', 'اس ہفتے کی روٹین'],
+  '{done} de {total} ejercicios completos': ['{done} of {total} exercises completed', '已完成 {done}/{total} 个动作', '{total} में से {done} व्यायाम पूरे', 'اكتملت {done} من {total} تمارين', '{done} exercices terminés sur {total}', '{total}টির মধ্যে {done}টি ব্যায়াম সম্পন্ন', '{done} de {total} exercícios concluídos', '{done} dari {total} latihan selesai', '{total} میں سے {done} ورزشیں مکمل'],
+  'Evolución de carga': ['Weight progression', '负重变化', 'वज़न की प्रगति', 'تطور الأوزان', 'Évolution des charges', 'ওজনের অগ্রগতি', 'Evolução da carga', 'Perkembangan beban', 'وزن کی پیش رفت'],
+  'Ejercicio registrado': ['Logged exercise', '已记录的动作', 'दर्ज किया गया व्यायाम', 'تمرين مسجّل', 'Exercice enregistré', 'নথিভুক্ত ব্যায়াম', 'Exercício registrado', 'Latihan yang dicatat', 'درج شدہ ورزش'],
+  'Registra otra sesión para ver la evolución.': ['Log another workout to see the trend.', '再记录一次训练即可查看变化趋势。', 'प्रगति देखने के लिए एक और सत्र दर्ज करें।', 'سجّل جلسة أخرى لترى التطور.', 'Enregistre une autre séance pour voir la tendance.', 'অগ্রগতি দেখতে আরেকটি সেশন নথিভুক্ত করো।', 'Registre outra sessão para ver a evolução.', 'Catat sesi lain untuk melihat perkembangannya.', 'رجحان دیکھنے کے لیے ایک اور سیشن درج کریں۔'],
+  'WhatsApp · {weight} {unit}': ['WhatsApp · {weight} {unit}', 'WhatsApp · {weight} {unit}'],
+  'Esta sesión · {set}': ['This workout · {set}', '本次训练 · {set}', 'इस सत्र में · {set}', 'هذه الجلسة · {set}', 'Cette séance · {set}', 'এই সেশন · {set}', 'Nesta sessão · {set}', 'Sesi ini · {set}', 'اس سیشن میں · {set}'],
+  'Revisa la fecha y el peso de referencia de {id}.': ['Check the reference date and weight for {id}.', '请检查 {id} 的参考日期和负重。', '{id} की संदर्भ तिथि और वज़न देखें।', 'تحقّق من التاريخ والوزن المرجعي لتمرين {id}.', 'Vérifie la date et la charge de référence pour {id}.', '{id}-এর রেফারেন্স তারিখ ও ওজন যাচাই করো।', 'Confira a data e a carga de referência de {id}.', 'Periksa tanggal dan beban acuan untuk {id}.', '{id} کی حوالہ تاریخ اور وزن چیک کریں۔'],
 };
 
 const codes = Object.keys(LANGUAGES);
