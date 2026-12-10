@@ -184,6 +184,7 @@ const rows = {
   'Siguiendo': ['Following', '关注中', 'फ़ॉलो कर रहे हैं', 'المتابَعون', 'Abonnements', 'ফলো করছেন', 'Seguindo', 'Mengikuti', 'فالو کر رہے ہیں'],
   'Personas': ['People', '用户', 'लोग', 'الأشخاص', 'Personnes', 'মানুষ', 'Pessoas', 'Orang', 'لوگ'],
   'Seguir': ['Follow', '关注', 'फ़ॉलो करें', 'متابعة', 'Suivre', 'ফলো করুন', 'Seguir', 'Ikuti', 'فالو کریں'],
+  'Ciclismo': ['Cycling', '骑行', 'साइक्लिंग', 'ركوب الدراجات', 'Cyclisme', 'সাইক্লিং', 'Ciclismo', 'Bersepeda', 'سائیکلنگ'],
   'Vóley': ['Volleyball', '排球', 'वॉलीबॉल', 'الكرة الطائرة', 'Volley', 'ভলিবল', 'Vôlei', 'Voli', 'والی بال'],
   'Fútbol': ['Soccer', '足球', 'फ़ुटबॉल', 'كرة القدم', 'Football', 'ফুটবল', 'Futebol', 'Sepak bola', 'فٹ بال'],
   'Básquet': ['Basketball', '篮球', 'बास्केटबॉल', 'كرة السلة', 'Basket', 'বাস্কেটবল', 'Basquete', 'Basket', 'باسکٹ بال'],
