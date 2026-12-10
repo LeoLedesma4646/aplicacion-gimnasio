@@ -45,9 +45,13 @@ const cues = {
   'rope-pushdown': ['Mantén los codos pegados al cuerpo y extiéndelos para bajar la cuerda con las palmas enfrentadas.', 'Keep your elbows at your sides and extend them to move the rope down with your palms facing in.'],
   'pallof-press': ['Ponte de lado a la polea. Empuja el agarre al frente sin girar el tronco y vuelve al pecho.', 'Stand sideways to the cable. Press the handle forward without rotating, then return to your chest.'],
   'weighted-plank': ['Apoya los antebrazos con los codos bajo los hombros y mantén el cuerpo alineado durante el tiempo previsto.', 'Place your forearms down with elbows under your shoulders and hold your body in a straight line.'],
+  'hip-abduction': ['Siéntate en la máquina con la espalda apoyada y las almohadillas por fuera de las rodillas. Abre las piernas hacia los lados hasta donde puedas sin despegar la cadera del asiento, mantén un segundo y vuelve despacio sin dejar caer el peso. Si la máquina está ocupada, haz caminata lateral con una minibanda sobre las rodillas.', 'Sit in the machine with your back supported and the pads on the outside of your knees. Push your legs out to the sides as far as you can without lifting your hips, hold for a second and return slowly without letting the weight drop. If the machine is busy, do lateral band walks with a mini band above your knees.'],
+  'pogo-jump': ['Basta con el espacio de un tapete. Ponte de pie con los pies a lo ancho de la cadera y los brazos relajados. Salta en el sitio a unos 5–10 cm del suelo, impulsándote solo con los tobillos y con las rodillas casi rectas. Cae sobre la parte delantera del pie y vuelve a saltar enseguida, como si el suelo quemara. Cuenta un salto cada vez que aterrizas. Si pierdes el ritmo o los talones se hunden, para y descansa. Si el gimnasio está lleno, puedes hacerlos al empezar tu próxima corrida, después de calentar.', 'All you need is the space of a mat. Stand with your feet hip-width apart and your arms relaxed. Hop in place about 5–10 cm off the floor, driving only from your ankles with your knees nearly straight. Land on the balls of your feet and bounce straight back up, as if the floor were hot. Count one rep each time you land. Stop and rest if you lose the rhythm or your heels sink. If the gym is crowded, do them at the start of your next run, after warming up.'],
 };
 
-const combined = new Set(['low-step-up', 'smith-split-squat', 'split-squat']);
+// Exercises that have a written cue but no photos yet.
+const textOnly = new Set(['pogo-jump', 'hip-abduction']);
+const combined =new Set(['low-step-up', 'smith-split-squat', 'split-squat']);
 const photos = new Set(['triceps', 'rope-pushdown']);
 const wide = new Set(['bench', 'push-up', 'leg-curl', 'bridge', 'crunch']);
 
@@ -58,7 +62,7 @@ export function exerciseGuide(id, locale) {
   const extension = photos.has(asset) ? 'jpg' : 'webp';
   const single = id === 'weighted-plank' || combined.has(id);
   return {
-    images: single ? [`${base}${asset}.webp`] : ['start', 'end'].map(frame => `${base}${asset}-${frame}.${extension}`),
+    images: textOnly.has(id) ? [] : single ?[`${base}${asset}.webp`] : ['start', 'end'].map(frame => `${base}${asset}-${frame}.${extension}`),
     combined: combined.has(id),
     wide: wide.has(id),
     cue: cue?.[locale.startsWith('es') ? 0 : 1],

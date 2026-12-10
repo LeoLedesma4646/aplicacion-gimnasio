@@ -61,6 +61,7 @@ const entries = [
   ['split-squat', 'Sentadilla dividida', 'body', 'squat', ['quads', 'glutes'], ['adductors'], 0],
   ['bridge', 'Puente de glúteos', 'body', 'hinge', ['glutes'], ['hamstrings'], 0],
   ['adduction', 'Aducción de cadera', 'machine', 'accessory', ['adductors'], [], 5],
+  ['hip-abduction', 'Abducción de cadera en máquina', 'machine', 'accessory', ['glutes'], ['abductors'], 5],
   ['calf', 'Elevación de talones', 'machine', 'accessory', ['calves'], [], 5],
   ['calf-body', 'Elevación de talones de pie', 'body', 'accessory', ['calves'], [], 0],
   ['crunch', 'Crunch abdominal', 'body', 'core', ['abs'], ['obliques'], 0],
@@ -86,6 +87,7 @@ const routineVariants = [
   ['rope-pushdown', 'Extensión de tríceps con cuerda', 'cable', 'accessory', ['triceps'], [], 2.5],
   ['pallof-press', 'Press Pallof', 'cable', 'core', ['obliques'], ['abs'], 2.5],
   ['weighted-plank', 'Plancha con peso', 'body', 'core', ['abs'], ['obliques'], 2.5],
+  ['pogo-jump', 'Saltitos en el sitio (pogo)', 'body', 'plyo', ['calves'], [], 0],
 ];
 
 export const EXERCISES = Object.fromEntries(entries.map(([id, name, equipment, pattern, primary, secondary, step]) => [
