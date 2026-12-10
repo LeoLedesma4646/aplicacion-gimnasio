@@ -321,13 +321,21 @@ export function exerciseTrend(trend, model) {
 }
 
 export function progressPage(view) {
-  const { model, today, stats, progressPeriod, progressExercise } = view;
+  const { model, today, stats, progressPeriod, progressExercise, routineWeek } = view;
   const periods = progressPeriods(model, stats, today);
   const weights = model.measurements.filter(record => record.data.weight != null).map(record => record.data);
   const last = weights.at(-1);
   const runGoal = model.profile.setup?.runGoal ?? model.profile.onboarding?.runs ?? 0;
   const trends = exerciseTrends(model);
-  const routines = weeklyRoutineCompletion(model, today);
+  const currentWeek = monday(today);
+  const weekStart = routineWeek || currentWeek;
+  const weekEnd = addDays(weekStart, 6);
+  const routines = weeklyRoutineCompletion(model, today, weekStart);
+  const weekDate = { day: 'numeric', month: 'short' };
+  const showYear = date => date.slice(0, 4) !== today.slice(0, 4) ? { ...weekDate, year: 'numeric' } : weekDate;
+  const dateRange = tx('Del {start} al {end}', {
+    start: formatDate(weekStart, showYear(weekStart)), end: formatDate(weekEnd, showYear(weekEnd)),
+  });
   const recorded = trends.filter(item => item.count);
   const selected = recorded.find(item => item.id === progressExercise) ?? recorded[0];
   const units = model.profile.units;
@@ -350,9 +358,14 @@ export function progressPage(view) {
     <p class="progress-caption small muted">${safe(t('Meta de referencia según tu plan actual'))} · ${button('Cómo se calcula', 'method', { variant: 'subtle' })}</p>
     ${progressPeriod ? periodDetail(periods[progressPeriod], progressPeriod, view) : ''}
     ${routines.length ? `<section class="panel routine-progress" aria-labelledby="routine-progress-title">
-      <div class="panel-head"><h2 id="routine-progress-title">${tx('Rutinas de esta semana')}</h2></div>
+      <div class="panel-head"><h2 id="routine-progress-title">${tx('Rutinas por semana')}</h2></div>
+      <div class="routine-week-nav">
+        ${button('Semana anterior', 'routine-week', { variant: 'outline', symbol: 'chevron', iconOnly: true, attrs: 'data-step="-1"' })}
+        <p class="small muted" aria-live="polite">${weekStart === currentWeek ? `<strong>${tx('Esta semana')}</strong>` : ''}${dateRange}</p>
+        ${button('Semana siguiente', 'routine-week', { variant: 'outline', symbol: 'chevron', iconOnly: true, attrs: 'data-step="1"', disabled: weekStart === currentWeek })}
+      </div>
       <ul>${routines.map(item => `<li><div class="row"><strong>${safe(item.title)}</strong><b>${formatNumber(item.percent)}%</b></div>
-        ${trainingProgress(item.title, item.done, item.total)}<span class="small muted">${tx('{done} de {total} ejercicios completos', { done: formatNumber(item.done), total: formatNumber(item.total) })}</span></li>`).join('')}</ul></section>` : ''}
+        ${trainingProgress(item.title, item.done, item.total)}<span class="small muted">${tx('{done} de {total} series', { done: formatNumber(item.done), total: formatNumber(item.total) })}</span></li>`).join('')}</ul></section>` : ''}
     <section class="panel progress-run"><div class="panel-head"><div><h2>${tx('Carrera')}</h2><p class="small muted">${formatNumber(periods.week.km)} km · ${tx('Esta semana')}</p></div>
       ${button('Registrar corrida', 'run', { symbol: 'plus' })}</div>
       <div class="actions">${button('Editar meta de corridas', 'run-goal', { variant: 'outline', symbol: 'tune' })}${button('Sincronizar con Garmin', 'garmin', { variant: 'outline', symbol: 'sync' })}</div></section>

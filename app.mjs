@@ -27,6 +27,7 @@ let quickId = '';
 let quickDraft = {};
 let progressPeriod = '';
 let progressExercise = '';
+let routineWeek = '';
 let user = null;
 let firebase;
 let accountFeatures;
@@ -45,7 +46,7 @@ function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod, progressExercise };
+  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod, progressExercise, routineWeek };
 }
 
 function renderChrome() {
@@ -724,6 +725,14 @@ const actions = {
     else document.querySelector(`[data-period="${period}"]`)?.focus();
   },
   'close-period'() { actions['progress-period']({ period: progressPeriod }); },
+  'routine-week'({ step }) {
+    const current = monday(dateKey());
+    const next = addDays(routineWeek || current, Number(step) * 7);
+    routineWeek = next < current ? next : '';
+    render();
+    const direction = routineWeek ? step : '-1';
+    main.querySelector(`[data-action="routine-week"][data-step="${direction}"]`)?.focus({ preventScroll: true });
+  },
   'exercise-trend'({ id }) {
     const { model } = context();
     const trend = exerciseTrends(model).find(item => item.id === id);
@@ -1224,6 +1233,7 @@ async function initializeAuth() {
       quickDraft = {};
       progressPeriod = '';
       progressExercise = '';
+      routineWeek = '';
       garminPreview = undefined;
       drafts.clear();
       openHistory.clear();

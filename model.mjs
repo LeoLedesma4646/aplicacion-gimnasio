@@ -78,13 +78,17 @@ export function quickExercises(model) {
   ])].filter(id => Object.hasOwn(EXERCISES, id));
 }
 
+function setGoal(entry) {
+  const sets = entry.target?.sets;
+  return Number.isInteger(sets) && sets > 0 ? sets : null;
+}
+
 export function sessionCompletion(model, session) {
   const series = sessionSets(model, session.id);
   const entries = session.data.entries.map(entry => {
     const sets = series.filter(record => record.data.entryId === entry.id);
     const done = sets.filter(record => !record.data.warmup).length;
-    const target = Number.isInteger(entry.target?.sets) && entry.target.sets > 0 ? entry.target.sets : null;
-    return { ...entry, sets, done, target };
+    return { ...entry, sets, done, target: setGoal(entry) };
   });
   const planned = entries.filter(entry => entry.target !== null);
   const target = planned.reduce((total, entry) => total + entry.target, 0);
@@ -92,20 +96,33 @@ export function sessionCompletion(model, session) {
   return { entries, target, completed, percent: target ? Math.round(completed * 100 / target) : null };
 }
 
-export function weeklyRoutineCompletion(model, today) {
-  const start = monday(today);
-  const week = model.sessions.filter(({ data }) => data.kind === 'gym' && data.date >= start && data.date <= today);
+export function weeklyRoutineCompletion(model, today, start = monday(today)) {
+  const end = addDays(start, 6);
+  const week = model.sessions.filter(({ data }) => data.kind === 'gym' && data.date >= start && data.date <= end && data.date <= today);
   return fullBodyRoutines(model).map(routine => {
     const { title, entries } = routine.data;
     const day = routineDay(title);
-    const expected = new Set(entries.map(entry => entry.exerciseId));
-    const finished = new Set();
-    for (const session of week.filter(item => routineDay(item.data.title) === day)) {
+    const sessions = week.filter(item => routineDay(item.data.title) === day);
+    const expected = new Map(entries.filter(entry => Object.hasOwn(EXERCISES, entry.exerciseId))
+      .map(entry => [entry.exerciseId, setGoal(entry) ?? settings(EXERCISES[entry.exerciseId], model.profile).sets]));
+    const assigned = sessions.find(item => item.data.title === title);
+    for (const entry of assigned?.data.entries ?? []) {
+      const goal = setGoal(entry);
+      if (expected.has(entry.exerciseId) && goal) expected.set(entry.exerciseId, goal);
+    }
+    const finished = new Map();
+    for (const session of sessions) {
       for (const entry of sessionCompletion(model, session).entries) {
-        if (expected.has(entry.exerciseId) && entry.target && entry.done >= entry.target) finished.add(entry.exerciseId);
+        if (expected.has(entry.exerciseId)) finished.set(entry.exerciseId, (finished.get(entry.exerciseId) ?? 0) + entry.done);
       }
     }
-    return { title, done: finished.size, total: expected.size, percent: expected.size ? Math.round(100 * finished.size / expected.size) : 0 };
+    let total = 0;
+    let done = 0;
+    for (const [exerciseId, goal] of expected) {
+      total += goal;
+      done += Math.min(goal, finished.get(exerciseId) ?? 0);
+    }
+    return { title, done, total, percent: total ? Math.floor(100 * done / total) : 0 };
   });
 }
 
