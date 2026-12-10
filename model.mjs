@@ -8,19 +8,20 @@ export const DEFAULT_PROFILE = {
 
 export const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 export const FULL_BODY_DAYS = [0, 2, 4];
+// Current title first, then earlier titles that past sessions and routines still carry.
 const namedFullBody = {
-  0: 'Lunes · empuje y tirón',
-  2: 'Miércoles · espalda, femoral y pantorrilla',
-  4: 'Viernes · fuerza unilateral y torso',
+  0: ['Full body 1 · pecho, espalda y glúteos', 'Lunes · empuje y tirón', 'Full body · Lunes'],
+  2: ['Full body 2 · espalda, femorales y pantorrillas', 'Miércoles · espalda, femoral y pantorrilla', 'Full body · Miércoles'],
+  4: ['Full body 3 · hombros, brazos y cadera', 'Viernes · fuerza unilateral y torso', 'Full body · Viernes'],
 };
 
 export function routineDay(title) {
-  return FULL_BODY_DAYS.find(day => title === namedFullBody[day] || title === `Full body · ${DAY_NAMES[day]}`) ?? -1;
+  return FULL_BODY_DAYS.find(day => namedFullBody[day].includes(title)) ?? -1;
 }
 
 export function fullBodyRoutines(model) {
-  return FULL_BODY_DAYS.map(day => model.routines.find(item => item.data.title === namedFullBody[day])
-    ?? model.routines.find(item => routineDay(item.data.title) === day)).filter(Boolean);
+  return FULL_BODY_DAYS.map(day => namedFullBody[day].map(name => model.routines.find(item => item.data.title === name))
+    .find(Boolean)).filter(Boolean);
 }
 
 export function dateKey(date = new Date()) {
