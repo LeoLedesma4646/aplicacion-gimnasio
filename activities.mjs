@@ -1,6 +1,7 @@
 import { EXERCISES } from './catalog.mjs';
 import { dateKey, displayWeight } from './model.mjs';
 import { t } from './i18n.mjs';
+import { routineLabel } from './routine-names.mjs';
 
 const nodes = (element, tag) => [...element.getElementsByTagNameNS('*', tag)];
 const first = (element, tag) => nodes(element, tag)[0]?.textContent.trim();
@@ -89,7 +90,7 @@ export function duplicateActivity(existing, candidate) {
 
 export function stravaSummary(session, sets, units, includeDetails) {
   const activeSets = sets.filter(({ data }) => !data.warmup);
-  const lines = [session.data.title, `${session.data.minutes ? `${session.data.minutes} min · ` : ''}${t('{n} series de trabajo', { n: activeSets.length })}`];
+  const lines = [routineLabel(session.data.title),`${session.data.minutes ? `${session.data.minutes} min · ` : ''}${t('{n} series de trabajo', { n: activeSets.length })}`];
   for (const entry of session.data.entries) {
     const completed = activeSets.filter(({ data }) => data.entryId === entry.id);
     if (!completed.length) continue;

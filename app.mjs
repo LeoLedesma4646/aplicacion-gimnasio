@@ -5,6 +5,7 @@ import {
   DAY_NAMES, activeSession, addDays, buildPlan, dateKey, displayWeight, formatDate,
   exerciseHistory, exerciseTrends, kg, monday, planSettings, previousExerciseSessions, progression, quickExercises, readModel, readiness, sessionSets, settings,
 } from './model.mjs';
+import { routineLabel } from './routine-names.mjs';
 import { createStore, readLocal, uid } from './store.mjs';
 import { createUsageClock, dashboardMarkup } from './usage.mjs';
 import {
@@ -368,14 +369,14 @@ function editRoutine(existing, session) {
 function confirmRemove(record) {
   if (!record || record.data.deleted || record.type === 'session' && !record.data.endedAt) return;
   const title = record.type === 'routine' ? 'Eliminar rutina' : 'Eliminar actividad';
-  openDialog(title, `<p><strong>${safe(record.data.title)}</strong></p><p class="muted">${tx('Puedes recuperar este registro desde Eliminados.')}</p>
+  openDialog(title, `<p><strong>${safe(routineLabel(record.data.title))}</strong></p><p class="muted">${tx('Puedes recuperar este registro desde Eliminados.')}</p>
     <div class="dialog-actions">${submitButton(title)}</div>`, 'remove', `data-id="${record.id}"`);
 }
 
 function showTrash() {
   const removed = Object.values(store.records).filter(record => record.data.deleted && ['routine', 'session'].includes(record.type))
     .sort((a, b) => b.updatedAt - a.updatedAt);
-  openDialog('Eliminados', removed.length ? `<ul class="simple-list">${removed.map(record => `<li class="row"><strong>${safe(record.data.title)}</strong>
+  openDialog('Eliminados', removed.length ? `<ul class="simple-list">${removed.map(record => `<li class="row"><strong>${safe(routineLabel(record.data.title))}</strong>
     ${button('Restaurar', 'restore-record', { variant: 'outline', attrs: `data-id="${record.id}"` })}</li>`).join('')}</ul>`
     : `<p class="empty">${tx('No hay rutinas ni actividades eliminadas.')}</p>`);
 }
@@ -767,7 +768,7 @@ const actions = {
     const { model } = context();
     const session = model.sessions.find(item => item.id === selection.id && item.data.kind === 'gym');
     if (session) {
-      openDialog(session.data.title, pastWorkoutPanel(session, model, selection), '', '', true);
+      openDialog(routineLabel(session.data.title), pastWorkoutPanel(session, model, selection), '', '', true);
       dialog.querySelector('#dialog-title').tabIndex = -1;
       dialog.querySelector('#dialog-title').focus();
     }
@@ -899,7 +900,7 @@ const actions = {
   'routine-view'({ id }) {
     const { model } = context();
     const item = model.routines.find(record => record.id === id);
-    if (item) openDialog(item.data.title, routinePreview(item, model), '', '', true);
+    if (item) openDialog(routineLabel(item.data.title), routinePreview(item, model), '', '', true);
   },
   'routine-edit'({ id }) { const item = store.records[id]; if (item && !item.data.deleted) editRoutine(item); },
   'routine-save'({ id }) { const session = store.records[id]; if (session) editRoutine(null, session); },

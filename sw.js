@@ -1,7 +1,7 @@
-const CACHE = 'serie-app-v22';
+const CACHE = 'serie-app-v23';
 const base = self.registration.scope;
 const files = [
-  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs', 'exercise-guides.mjs',
+  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs', 'exercise-guides.mjs', 'routine-names.mjs',
   'i18n.mjs', 'ui-copy.mjs', 'ui-locales.mjs', 'account-copy.mjs', 'usage.mjs', 'usage-data.mjs', 'manifest.webmanifest', 'assets/serie-logo-negro.svg', 'assets/serie-logo-negro.png', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
   'assets/anatomy-female-front.mjs', 'assets/anatomy-female-back.mjs',
   'assets/body-front.webp', 'assets/body-back.webp', 'assets/body-female-front.webp', 'assets/body-female-back.webp',

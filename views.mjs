@@ -2,6 +2,7 @@ import { anatomy } from './anatomy.mjs';
 import { CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
 import { currentLocale, t } from './i18n.mjs';
 import { exerciseGuide } from './exercise-guides.mjs';
+import { routineLabel } from './routine-names.mjs';
 import {
   DAY_NAMES, FULL_BODY_DAYS, activityCalendar, addDays, athleticLabel, cardioLabel, dayIndex, displayWeight, exerciseHistory, formatDate, fullBodyRoutines,
   exertionLoad, exerciseTrends, monday, muscleWork, planSettings, progressPeriods, progression, quickExercises, sessionCompletion, sessionSets, settings,
@@ -127,7 +128,7 @@ export function mapPanel({ model, plan, today, planDate, map }) {
 
 function routineList(model) {
   return model.routines.length ? `<ul class="routine-list simple-list">${model.routines.map(routine => `<li class="row">
-    <div><h3><button type="button" class="routine-link" data-action="routine-view" data-id="${routine.id}">${safe(routine.data.title)}</button></h3><p class="small muted">${count(routine.data.entries.length, 'ejercicio')}</p></div>
+    <div><h3><button type="button" class="routine-link" data-action="routine-view" data-id="${routine.id}">${safe(routineLabel(routine.data.title))}</button></h3><p class="small muted">${count(routine.data.entries.length, 'ejercicio')}</p></div>
     ${button('Ver rutina', 'routine-view', { variant: 'soft', attrs: `data-id="${routine.id}"` })}
     </li>`).join('')}</ul>` : `<p class="empty">${tx('Guarda una sesión como rutina para repetirla con sus ejercicios y rangos.')}</p>`;
 }
@@ -404,8 +405,8 @@ export function progressPage(view) {
         <p class="small muted" aria-live="polite">${weekStart === currentWeek ? `<strong>${tx('Esta semana')}</strong>` : ''}${dateRange}</p>
         ${button('Semana siguiente', 'routine-week', { variant: 'outline', symbol: 'chevron', iconOnly: true, attrs: 'data-step="1"', disabled: weekStart === currentWeek })}
       </div>
-      <ul>${routines.map(item => `<li><div class="row"><strong>${safe(item.title)}</strong><b>${formatNumber(item.percent)}%</b></div>
-        ${trainingProgress(item.title, item.done, item.total)}<span class="small muted">${tx('{done} de {total} series', { done: formatNumber(item.done), total: formatNumber(item.total) })}</span></li>`).join('')}</ul></section>` : ''}
+      <ul>${routines.map(item => `<li><div class="row"><strong>${safe(routineLabel(item.title))}</strong><b>${formatNumber(item.percent)}%</b></div>
+        ${trainingProgress(routineLabel(item.title), item.done, item.total)}<span class="small muted">${tx('{done} de {total} series', { done: formatNumber(item.done), total: formatNumber(item.total) })}</span></li>`).join('')}</ul></section>` : ''}
     <section class="panel progress-run"><div class="panel-head"><div><h2>${tx('Carrera')}</h2><p class="small muted">${formatNumber(periods.week.km)} km · ${tx('Esta semana')}</p></div>
       ${button('Registrar corrida', 'run', { symbol: 'plus' })}</div>
       <div class="actions">${button('Editar meta de corridas', 'run-goal', { variant: 'outline', symbol: 'tune' })}${button('Sincronizar con Garmin', 'garmin', { variant: 'outline', symbol: 'sync' })}</div></section>
@@ -446,7 +447,7 @@ export function todayPage(context) {
       : next ? t('Tu próxima sesión es el {date}.', { date: formatDate(next.date) }) : t('Elige tus días disponibles o registra una sesión libre.');
   return `<div class="heading"><div><h1>${safe(t('Hoy'))}</h1><p>${safe(formatDate(today))}</p></div><a class="chip" href="#plan">${icon('bolt')}${safe(t(goal.label))}</a></div>
     <div class="dashboard today-grid"><section class="panel hero" aria-label="${tx('Entrenamiento de hoy')}">
-    <div class="hero-content">${session ? `<div class="hero-date">${icon('dumbbell')}${tx('Sesión en curso')}</div>` : ''}<h2>${session ? titleOfSession(session.data) : todayRoutine ? safe(title) : todayPlan ? titleOfPlan(todayPlan) : tx(title)}</h2><p>${safe(subtitle)}</p></div>
+    <div class="hero-content">${session ? `<div class="hero-date">${icon('dumbbell')}${tx('Sesión en curso')}</div>` : ''}<h2>${session ? titleOfSession(session.data) : todayRoutine ? safe(routineLabel(title)) : todayPlan ? titleOfPlan(todayPlan) : tx(title)}</h2><p>${safe(subtitle)}</p></div>
     <div class="hero-actions">${session ? `<a class="btn light" href="#sesion">${icon('dumbbell')}${safe(t('Continuar sesión'))}</a>`
       : button(todayPlan ? 'Empezar sesión' : 'Sesión libre', todayPlan ? 'plan-start' : 'free-start', { variant: 'light', symbol: todayPlan ? 'dumbbell' : 'plus', attrs: `data-date="${today}"` })}
       ${(todayPlan || todayRoutine) && !session ? button('Sesión libre', 'free-start', { variant: 'subtle' }) : ''}
@@ -488,7 +489,7 @@ function titleOfSession(data) {
   if (data.kind === 'cardio' || ['Sesión libre', 'Registro rápido', 'Entrenamiento de fuerza'].includes(data.title)) return tx(data.title);
   const focus = data.title.split(' y ').map(part => Object.keys(MUSCLES).find(id => MUSCLES[id] === part));
   if (focus.every(Boolean) && focus.length <= 2) return titleOfPlan({ focus });
-  return safe(data.title);
+  return safe(routineLabel(data.title));
 }
 
 export function planTitle(day) {
@@ -498,7 +499,7 @@ export function planTitle(day) {
 }
 
 function muscleName(id) { return t(`Músculo: ${MUSCLES[id]}`).replace(/^Músculo: /, ''); }
-function titleOfPlan(day) { return safe(planTitle(day)); }
+function titleOfPlan(day) { return safe(day?.custom ? routineLabel(day.title) : planTitle(day)); }
 
 function planOutput(context) {
   const { model, plan, today, planDate, session } = context;
