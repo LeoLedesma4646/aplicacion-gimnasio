@@ -7,10 +7,11 @@ import {
 } from './model.mjs';
 import { routineLabel } from './routine-names.mjs';
 import { createStore, readLocal, uid } from './store.mjs';
+import { activeMs, addRest, buzz, clearTimer, clock, finishMinutes, keepAwake, restLeft, startRest, stopRest, togglePause } from './session-timer.mjs';
 import { createUsageClock, dashboardMarkup } from './usage.mjs';
 import {
   button, cardioOptions, checks, chrome, exerciseChoices, historyPage, icon, option,
-  MEASUREMENTS, exerciseHistoryPanel, exerciseTrend, pastWorkoutPanel, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, techniquePanel, todayPage, tx,
+  MEASUREMENTS, exerciseHistoryPanel, exerciseTrend, pastWorkoutPanel, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, sessionSummary, techniquePanel, todayPage, tx,
 } from './views.mjs';
 
 const main = document.querySelector('#main');
@@ -26,6 +27,9 @@ let planDate = dateKey();
 let historyFilter = '';
 let quickId = '';
 let quickDraft = {};
+let quickAll = false;
+let pendingSummary = '';
+let timerSession = null;
 let progressPeriod = '';
 let progressExercise = '';
 let routineWeek = '';
@@ -49,7 +53,7 @@ function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
+  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, quickAll, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
 }
 
 function renderChrome() {
@@ -76,6 +80,29 @@ function render() {
   }
   renderChrome();
   main.innerHTML = pages[route()](view);
+  timerSession = view.session;
+  void keepAwake(Boolean(view.session) && route() === 'sesion');
+}
+
+// Updates the stopwatch and rest countdown every second without re-rendering the page.
+function tickTimer() {
+  if (!timerSession) return;
+  const text = clock(activeMs(timerSession));
+  for (const area of document.querySelectorAll('[data-timer]')) if (area.textContent !== text) area.textContent = text;
+  const left = restLeft(timerSession.id);
+  const row = document.querySelector('[data-rest]');
+  if (left === null) { if (row && !row.hidden) row.hidden = true; return; }
+  if (left <= 0) {
+    stopRest();
+    buzz([200, 100, 200]);
+    if (row) row.hidden = true;
+    notice('Descanso terminado.');
+    return;
+  }
+  if (row) {
+    row.hidden = false;
+    row.querySelector('[data-rest-left]').textContent = clock(left * 1000);
+  }
 }
 
 function storeChanged(changed) {
@@ -911,10 +938,29 @@ const actions = {
     start(item.data.title, item.data.entries);
   },
   'repeat-session'({ id }) { const item = store.records[id]; if (item) start(item.data.title, item.data.entries); },
-  finish() {
+  'timer-toggle'() {
     const { session } = context();
     if (!session) return;
-    const minutes = Math.max(1, Math.min(600, Math.round((Date.now() - session.data.startedAt) / 60000)));
+    const paused = togglePause(session.id);
+    if (paused) stopRest();
+    render();
+    notice(paused ? 'Cronómetro en pausa.' : 'Cronómetro reanudado.');
+  },
+  'rest-add'() { addRest(30); tickTimer(); },
+  'rest-skip'() { stopRest(); tickTimer(); },
+  'quick-all'() { quickAll = !quickAll; render(); },
+  step({ delta }, control) {
+    const input = control.closest('.stepper')?.querySelector('input');
+    if (!input) return;
+    const next = Math.round(((Number(input.value) || 0) + Number(delta)) * 100) / 100;
+    input.value = String(Math.max(Number(input.min) || 0, next));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  finish() {
+    const { session, model } = context();
+    if (!session) return;
+    const lastAt = sessionSets(model, session.id).reduce((latest, set) => Math.max(latest, set.data.at || 0), 0);
+    const minutes = finishMinutes(session, lastAt);
     openDialog('Finalizar entrenamiento', `<div class="two-fields">${field('Minutos', 'minutes', minutes, 'type="number" min="1" max="600" required')}${effortField()}</div><p class="small muted">${tx('Puedes agregar el esfuerzo general para que Serie considere el desgaste de esta sesión al armar el plan.')}</p><div class="dialog-actions">${submitButton('Finalizar sesión')}</div>`, 'finish');
   },
 };
@@ -939,7 +985,20 @@ function registerSet(form, values, view) {
   store.save([{ id: uid(), type: 'set', data: { ...actual, sessionId: session.id, entryId: entry.id, exerciseId: entry.exerciseId, rir: null, at: Date.now() } }]);
   map.mode = 'worked';
   map.range = 'today';
+  buzz(40);
+  // When the planned sets of this exercise are done, open the next exercise that still has sets left.
+  const done = entries.filter(item => !item.data.warmup).length + (actual.warmup ? 0 : 1);
+  if (!actual.warmup && entry.target?.sets && done >= entry.target.sets) {
+    const counts = sessionSets(readModel(store.records), session.id).filter(item => !item.data.warmup);
+    const position = session.data.entries.indexOf(entry);
+    const pending = [...session.data.entries.slice(position + 1), ...session.data.entries.slice(0, position)]
+      .find(item => counts.filter(set => set.data.entryId === item.id).length < (item.target?.sets ?? 1));
+    if (pending) expandedEntry = pending.id;
+  }
+  const finishedAll = expandedEntry === entry.id && done >= (entry.target?.sets ?? Infinity);
+  if (!actual.warmup && !finishedAll) startRest(session.id);
   render();
+  if (expandedEntry !== entry.id) document.querySelector(`[data-action="entry-toggle"][data-id="${expandedEntry}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   notice(actual.warmup ? 'Calentamiento registrado.' : 'Serie registrada.');
 }
 
@@ -966,6 +1025,7 @@ function registerQuickSet(form, values, view) {
   store.save(changed);
   map.mode = 'worked';
   map.range = 'today';
+  buzz(40);
   render();
   notice('Serie registrada.');
 }
@@ -1040,6 +1100,8 @@ function submitDialog(form, values, view) {
   }
   if (formType === 'finish' && session) {
     saveSession(session, { endedAt: Date.now(), minutes: Number(values.get('minutes')), effort: Number(values.get('effort')) || null });
+    clearTimer(session.id);
+    pendingSummary = session.id;
     expandedEntry = '';
     drafts.clear();
     openHistory.add(session.id);
@@ -1148,6 +1210,12 @@ document.addEventListener('submit', event => {
   const error = submitDialog(form, values, context());
   if (error) return formError(error);
   dialog.close();
+  if (pendingSummary) {
+    const finished = readModel(store.records).sessions.find(record => record.id === pendingSummary);
+    pendingSummary = '';
+    buzz([60, 60, 60]);
+    if (finished) return openDialog('Sesión terminada', sessionSummary(readModel(store.records), finished));
+  }
   notice(['cardio', 'run'].includes(form.dataset.form) ? 'Actividad registrada.' : 'Cambios guardados.');
 });
 
@@ -1222,6 +1290,10 @@ window.addEventListener('offline', renderChrome);
 window.addEventListener('focus', tickUsage);
 window.addEventListener('blur', tickUsage);
 document.addEventListener('visibilitychange', tickUsage);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { void keepAwake(Boolean(timerSession) && route() === 'sesion'); tickTimer(); }
+});
+setInterval(tickTimer, 1000);
 for (const event of ['pointerdown', 'keydown', 'wheel']) {
   document.addEventListener(event, input => {
     if (!input.isTrusted || !accountFeatures?.consent) return;

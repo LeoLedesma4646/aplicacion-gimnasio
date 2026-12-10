@@ -3,6 +3,7 @@ import { CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
 import { currentLocale, t } from './i18n.mjs';
 import { exerciseGuide } from './exercise-guides.mjs';
 import { routineLabel } from './routine-names.mjs';
+import { activeMs, clock, idleMinutes, pauseState, restLeft } from './session-timer.mjs';
 import {
   DAY_NAMES, FULL_BODY_DAYS, activityCalendar, addDays, athleticLabel, cardioLabel, dayIndex, displayWeight, exerciseHistory, formatDate, fullBodyRoutines,
   exertionLoad, exerciseTrends, monday, muscleWork, planSettings, progressPeriods, progression, quickExercises, sessionCompletion, sessionSets, settings,
@@ -28,6 +29,12 @@ const paths = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   sync: '<path d="M20 7v5h-5M4 17v-5h5m10.6-1a8 8 0 0 0-13-5M4.4 13a8 8 0 0 0 13 5"/>',
   chart: '<path d="m3 17 6-6 4 4 7-9m-5 0h5v5"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  play: '<path d="M8 5v14l11-7z"/>',
+  minus: '<path d="M5 12h14"/>',
+  cloud: '<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10a4 4 0 0 1-1 8z"/><path d="m9.5 13.5 2 2 3.5-3.5"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/>',
+  alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4m0 3v.01"/>',
 };
 
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? ''}</svg>`;
@@ -55,7 +62,7 @@ export function chrome(page, user, sync, authPhase) {
     nav: nav(page),
     sidebar: `<button class="nav-link" type="button" data-action="account">${icon('user')}${user ? safe(name) : safe(t('Cuenta y acceso'))}</button>`,
     breadcrumb: `<span class="muted">${tx('Entrenamiento')}</span>${icon('chevron')}<span>${tx({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso' }[page])}</span>`,
-    actions: `<button class="sync ${sync.tone}" type="button" data-action="sync" aria-label="${tx(sync.label)}" title="${tx(sync.label)}"><span class="dot"></span><span class="sync-label">${tx(sync.label)}</span></button>
+    actions: `<button class="sync ${sync.tone}" type="button" data-action="sync" aria-label="${tx(sync.label)}" title="${tx(sync.label)}">${icon({ ok: 'cloud', error: 'alert' }[sync.tone] ?? 'phone')}<span class="sync-label">${tx(sync.label)}</span></button>
       ${user ? `<button class="btn outline icon-only" data-action="account" aria-label="${tx('Cuenta de {name}', { name })}"><span class="avatar">${safe(name[0])}</span></button>`
       : button('Entrar con Google', 'google', { variant: 'outline', disabled: authPhase === 'starting' })}`,
   };
@@ -137,11 +144,21 @@ export function routinePreview(routine, model) {
   const entries = routine.data.entries.filter(entry => EXERCISES[entry.exerciseId]).map(entry =>
     ({ ...entry, target: entry.target ?? settings(EXERCISES[entry.exerciseId], model.profile) }));
   const attrs = `data-id="${routine.id}"`;
-  return `${atlas(model, zonesFor(entries.map(entry => ({ exerciseId: entry.exerciseId, sets: entry.target.sets }))), 'planned', { scope: 'routine' })}
+  const usual = usualMinutes(model, routine.data.title);
+  return `${usual ? `<p class="routine-duration">${icon('clock')}${tx('Suele tomarte {n} min', { n: usual })}</p>` : ''}
+    ${atlas(model, zonesFor(entries.map(entry => ({ exerciseId: entry.exerciseId, sets: entry.target.sets }))), 'planned', { scope: 'routine' })}
     <ol class="simple-list">${entries.map(entry => `<li class="row"><div><strong>${tx(EXERCISES[entry.exerciseId].name)}</strong>
       ${entry.target.note ? `<p class="small muted">${safe(entry.target.note)}</p>` : ''}</div><span>${safe(targetText(entry.target, EXERCISES[entry.exerciseId]))}</span></li>`).join('')}</ol>
-    <div class="dialog-actions">${button('Eliminar rutina', 'remove-record', { variant: 'danger', attrs })}${button('Editar rutina', 'routine-edit', { variant: 'outline', attrs })}
-    ${button('Iniciar sesión de rutina', 'routine-start', { symbol: 'dumbbell', attrs })}</div>`;
+    <div class="dialog-actions routine-actions">${button('Iniciar sesión de rutina', 'routine-start', { symbol: 'dumbbell', attrs })}${button('Editar rutina', 'routine-edit', { variant: 'outline', attrs })}
+    ${button('Eliminar rutina', 'remove-record', { variant: 'danger', attrs })}</div>`;
+}
+
+// Median of the last six finished sessions of this routine (or of its weekday under an older name).
+function usualMinutes(model, title) {
+  const day = routineDay(title);
+  const done = model.sessions.filter(({ data }) => data.kind === 'gym' && data.endedAt && data.minutes >= 5
+    && (data.title === title || day >= 0 && routineDay(data.title) === day)).slice(0, 6).map(({ data }) => data.minutes).sort((a, b) => a - b);
+  return done.length >= 2 ? Math.round(done[Math.floor(done.length / 2)]) : null;
 }
 
 function targetText(target, exercise) {
@@ -149,14 +166,19 @@ function targetText(target, exercise) {
   return `${target.sets} × ${range}${exercise.timed ? ` ${t('s')}` : ''}`;
 }
 
+// Bodyweight exercises logged without extra load read "Bodyweight" instead of "0 kg".
+function loadText(data, units) {
+  return !data.weight && EXERCISES[data.exerciseId]?.equipment === 'body' ? t('Peso corporal') : `${displayWeight(data.weight, units)} ${units}`;
+}
+
 function seriesValue(data, units) {
-  return `${displayWeight(data.weight, units)} ${units} × ${data.reps}${EXERCISES[data.exerciseId]?.timed ? ` ${t('s')}` : ''}`;
+  return `${loadText(data, units)} × ${data.reps}${EXERCISES[data.exerciseId]?.timed ? ` ${t('s')}` : ''}`;
 }
 
 function setsSummary(sets, units) {
   const first = sets[0];
   return sets.every(set => set.weight === first.weight && set.reps === first.reps)
-    ? `${sets.length} × ${first.reps}${EXERCISES[first.exerciseId]?.timed ? ` ${t('s')}` : ''} · ${displayWeight(first.weight, units)} ${units}`
+    ? `${sets.length} × ${first.reps}${EXERCISES[first.exerciseId]?.timed ? ` ${t('s')}` : ''} · ${loadText(first, units)}`
     : sets.map(set => seriesValue(set, units)).join(' / ');
 }
 
@@ -183,7 +205,8 @@ function seriesLogger({ model, current, today, exercise, entryId, target, sets, 
   const workTarget = target?.sets;
   const title = workTarget && position <= workTarget ? t('Serie {n} de {target}', { n: position, target: workTarget }) : t('Serie {n}', { n: position });
   const attrs = `data-exercise="${exercise.id}" data-current="${current?.id ?? ''}" data-date="${today}"`;
-  const label = compact || quick ? 'Guardar serie' : 'Registrar serie';
+  const label = 'Registrar serie';
+  const weightStep = Number(displayWeight(exercise.step || target?.step || 2.5, units)) || 1;
   return `<div class="logger-meta">
     <div><strong>${safe(title)}</strong><span class="logger-reference">${safe(previousText)}${earlier ? ` · ${safe(formatDate(match.session.data.date, { day: 'numeric', month: 'short' }))}` : ''}</span>
       ${initial?.detail ? `<span class="logger-reference">${safe(initial.detail)}</span>` : ''}</div>
@@ -192,13 +215,19 @@ function seriesLogger({ model, current, today, exercise, entryId, target, sets, 
     ${latest && !latest.sets[position - 1] ? `<div class="logger-carry row"><span>${safe(formatDate(latest.session.data.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${safe(setsSummary(latest.sets, units))}</span>
     ${uniformWeight ? button(t('Usar {weight} {unit}', { weight: displayWeight(previous.weight, units), unit: units }), 'use-history-weight', { variant: 'soft', attrs: `data-entry="${entryId}" data-weight="${displayWeight(previous.weight, units)}" data-quick="${quick}"` }) : ''}</div>` : ''}
     <form class="set-form logger-form${quick ? ' quick-form' : ''}" data-form="${quick ? 'quick-set' : 'set'}" data-entry="${entryId}" data-position="${position}" aria-label="${safe(quick ? t('Serie {n}', { n: position }) : title)}">
-      <label class="field">${tx('Peso ({unit})', { unit: units })}<input name="weight" type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" value="${safe(weight)}" required></label>
-      <label class="field">${tx(exercise.timed ? 'Segundos' : quick ? 'Repeticiones' : 'Reps')}<input name="reps" type="number" inputmode="numeric" min="1" max="500" value="${safe(reps)}" required></label>
+      <label class="field">${tx('Peso ({unit})', { unit: units })}<span class="stepper">${stepButton('weight', -weightStep, 'Quitar peso', 'minus')}<input name="weight" type="number" inputmode="decimal" min="0" max="${units === 'kg' ? 1000 : 2204.62}" step="any" value="${safe(weight)}" required>${stepButton('weight', weightStep, 'Sumar peso', 'plus')}</span></label>
+      <label class="field">${tx(exercise.timed ? 'Segundos' : quick ? 'Repeticiones' : 'Reps')}<span class="stepper">${stepButton('reps', exercise.timed ? -5 : -1, exercise.timed ? 'Quitar 5 segundos' : 'Quitar una repetición', 'minus')}<input name="reps" type="number" inputmode="numeric" min="1" max="500" value="${safe(reps)}" required>${stepButton('reps', exercise.timed ? 5 : 1, exercise.timed ? 'Sumar 5 segundos' : 'Sumar una repetición', 'plus')}</span></label>
       <button class="btn" type="submit"${blocked ? ' disabled' : ''}>${icon('check')}${tx(label)}</button>${warmup}
     </form>`;
 }
 
-function quickLog({ model, session, today, quickId, quickDraft }) {
+const QUICK_VISIBLE = 5;
+
+function stepButton(field, delta, label, symbol) {
+  return `<button type="button" class="step" data-action="step" data-field="${field}" data-delta="${delta}" aria-label="${tx(label)}" title="${tx(label)}">${icon(symbol)}</button>`;
+}
+
+function quickLog({ model, session, today, quickId, quickDraft, quickAll }) {
   const choices = quickExercises(model);
   if (quickId && !choices.includes(quickId)) choices.unshift(quickId);
   const current = session ?? model.sessions.find(record => record.data.kind === 'gym' && record.data.date === today);
@@ -209,7 +238,7 @@ function quickLog({ model, session, today, quickId, quickDraft }) {
       ${button('Elegir ejercicios frecuentes', 'frequent', { variant: 'outline', symbol: 'tune', iconOnly: true })}</div>
     ${button('Buscar ejercicio', 'quick-search', { variant: 'soft quick-search', symbol: 'search' })}
     ${blocked ? `<p class="week-note">${tx('Finaliza la sesión anterior para registrar series de hoy.')}</p>` : ''}
-    ${choices.length ? `<ul class="quick-list">${choices.map(id => {
+    ${choices.length ? `<ul class="quick-list">${choices.slice(0, quickAll ? choices.length : QUICK_VISIBLE).map(id => {
       const expanded = quickId === id;
       const entries = sets.filter(record => record.data.exerciseId === id);
       const units = model.profile.units;
@@ -221,7 +250,7 @@ function quickLog({ model, session, today, quickId, quickDraft }) {
       return `<li class="quick-item"><div class="row"><div><strong>${safe(t(exercise.name))}</strong>${recent ? `<p class="small muted">${work.length} · ${safe(seriesValue(recent, units))}</p>` : ''}</div>
         ${button(expanded ? 'Cerrar' : 'Agregar serie', 'quick-pick', { variant: 'outline', symbol: expanded ? 'up' : 'plus', attrs: `data-id="${id}" aria-expanded="${expanded}"` })}</div>
         ${expanded ? `${seriesLogger({ model, current, today, exercise, entryId: id, sets: entries, draft: quickDraft, quick: true, blocked, target: exercise.timed ? target ?? settings(exercise, model.profile) : target })}${setRows(entries, units)}` : ''}</li>`;
-    }).join('')}</ul>` : ''}
+    }).join('')}</ul>${choices.length > QUICK_VISIBLE ? button(quickAll ? 'Ver menos' : t('Ver todos ({n})', { n: choices.length }), 'quick-all', { variant: 'subtle quick-more', symbol: quickAll ? 'up' : 'down' }) : ''}` : ''}
   </section>`;
 }
 
@@ -447,13 +476,13 @@ export function todayPage(context) {
       : next ? t('Tu próxima sesión es el {date}.', { date: formatDate(next.date) }) : t('Elige tus días disponibles o registra una sesión libre.');
   return `<div class="heading"><div><h1>${safe(t('Hoy'))}</h1><p>${safe(formatDate(today))}</p></div><a class="chip" href="#plan">${icon('bolt')}${safe(t(goal.label))}</a></div>
     <div class="dashboard today-grid"><section class="panel hero" aria-label="${tx('Entrenamiento de hoy')}">
-    <div class="hero-content">${session ? `<div class="hero-date">${icon('dumbbell')}${tx('Sesión en curso')}</div>` : ''}<h2>${session ? titleOfSession(session.data) : todayRoutine ? safe(routineLabel(title)) : todayPlan ? titleOfPlan(todayPlan) : tx(title)}</h2><p>${safe(subtitle)}</p></div>
+    <div class="hero-content">${session ? `<div class="hero-date">${icon('clock')}${tx('Sesión en curso')} · <span data-timer>${clock(activeMs(session))}</span>${pauseState(session.id).pausedAt ? ` · ${tx('En pausa')}` : ''}</div>` : ''}<h2>${session ? titleOfSession(session.data) : todayRoutine ? safe(routineLabel(title)) : todayPlan ? titleOfPlan(todayPlan) : tx(title)}</h2><p>${safe(subtitle)}</p></div>
     <div class="hero-actions">${session ? `<a class="btn light" href="#sesion">${icon('dumbbell')}${safe(t('Continuar sesión'))}</a>`
       : button(todayPlan ? 'Empezar sesión' : 'Sesión libre', todayPlan ? 'plan-start' : 'free-start', { variant: 'light', symbol: todayPlan ? 'dumbbell' : 'plus', attrs: `data-date="${today}"` })}
       ${(todayPlan || todayRoutine) && !session ? button('Sesión libre', 'free-start', { variant: 'subtle' }) : ''}
       ${button('Registrar corrida', 'run', { variant: 'outline', symbol: 'clock' })}
-      ${button('Cardio o deporte', 'cardio', { variant: 'subtle', attrs: todayPlan?.cardio ? `data-mode="${todayPlan.cardio.mode}" data-minutes="${todayPlan.cardio.minutes}"` : '' })}</div>
-    ${fullBody.length && !session ? `<div class="routine-days" aria-label="${tx('Mis rutinas')}">${fullBody.map(item => button(weekdayName(routineDay(item.data.title)), 'routine-view', { variant: 'ghost-light', attrs: `data-id="${item.id}"${item === todayRoutine ? ' aria-current="date"' : ''}` })).join('')}</div>` : ''}
+      ${button('Cardio o deporte', 'cardio', { variant: 'outline', attrs: todayPlan?.cardio ? `data-mode="${todayPlan.cardio.mode}" data-minutes="${todayPlan.cardio.minutes}"` : '' })}</div>
+    ${fullBody.length && !session ? `<div class="routine-days" aria-label="${tx('Mis rutinas')}">${fullBody.map(item => routineDayButton(item, item === todayRoutine, !todayRoutine && item.id === next?.routineId)).join('')}</div>` : ''}
     </section>${quickLog(context)}<section class="panel"><div class="panel-head"><div><h2>${tx('Esta semana')}</h2><p class="small muted">${tx('{done} de {target} días de gimnasio', { done: stats.current.length, target: stats.desired })}</p></div><a class="btn soft" href="#plan">${tx('Ver plan')}${icon('chevron')}</a></div>
     ${weekStrip(plan, today, '')}<p class="week-note">${stats.habitual === null ? tx('Frecuencia inicial según tus días disponibles.') : tx('Ritmo habitual: {days} por semana', { days: count(stats.habitual, 'día') })}</p>
     ${activity.runs || activity.sports ? `<p class="week-note">${activity.runs ? `${count(activity.runs, 'corrida')}${activity.km ? ` · ${distance(activity.km)} km` : ''}` : ''}${activity.runs && activity.sports ? ' · ' : ''}${activity.sports ? count(activity.sports, 'sesión de otros deportes', 'sesiones de otros deportes') : ''}</p>` : ''}</section>
@@ -461,6 +490,15 @@ export function todayPage(context) {
     <section class="panel"><div class="panel-head"><div><h2>${tx('Recuperación')}</h2><p class="small muted">${tx(recovery.light ? 'Para hoy, Serie sugiere una sesión más ligera.' : recovery.checked ? 'Estado de hoy registrado.' : 'Registra cómo dormiste, comiste y cómo te sientes.')}</p></div>${button(recovery.checked ? 'Editar' : 'Registrar', 'recovery', { variant: 'soft' })}</div>
     ${recovery.factors.length ? `<p class="small muted">${recovery.factors.map(factor => tx(factor)).join(' · ')}</p>` : ''}</section>
     <section class="panel"><div class="panel-head"><h2>${safe(t('Mis rutinas'))}</h2><div class="actions">${button('Importar rutinas', 'routine-import', { variant: 'subtle' })}${button('Nueva rutina', 'routine-new', { variant: 'subtle', symbol: 'plus' })}</div></div>${routineList(model)}</section></div>`;
+}
+
+// Weekday on top and the routine's short name ("Full body 1") below; today's or the next one is highlighted.
+function routineDayButton(item, isToday, isNext) {
+  const label = routineLabel(item.data.title);
+  const short = label.split(' · ')[0];
+  const day = formatDate(addDays('2026-01-05', routineDay(item.data.title)), { weekday: 'short' });
+  const state = isToday ? ' aria-current="date"' : isNext ? ' data-next="true"' : '';
+  return `<button type="button" class="btn ghost-light routine-day" data-action="routine-view" data-id="${item.id}" aria-label="${safe(`${weekdayName(routineDay(item.data.title))} · ${label}`)}"${state}><small>${safe(day)}</small><span>${safe(short)}</span></button>`;
 }
 
 const distance = formatNumber;
@@ -610,11 +648,48 @@ export function sessionPage(context) {
   if (!session) return `<section class="panel"><h1>${tx('Sesión')}</h1><p class="empty">${tx('Abre una sesión desde Hoy para empezar.')}</p><a class="btn" href="#hoy">${tx('Ir a Hoy')}</a></section>`;
   const entries = session.data.entries;
   const sets = sessionSets(model, session.id);
-  return `<div class="session-layout"><div class="heading"><div><h1>${titleOfSession(session.data)}</h1><p>${count(sets.filter(set => !set.data.warmup).length, 'serie')} · ${safe(formatDate(session.data.date))}</p></div>${button('Finalizar', 'finish', { symbol: 'check' })}</div>
+  const { percent } = sessionCompletion(model, session);
+  const label = routineDay(session.data.title) >= 0 ? routineLabel(session.data.title) : '';
+  const [short, detail] = label ? [label.split(' · ')[0], label.split(' · ').slice(1).join(' · ')] : [null, ''];
+  return `<div class="session-layout"><div class="heading session-heading"><div><h1 class="session-title">${short ? safe(short) : titleOfSession(session.data)}</h1>${detail ? `<p class="session-detail">${safe(detail)}</p>` : ''}
+    <p>${count(sets.filter(set => !set.data.warmup).length, 'serie')}${percent === null ? '' : ` · ${safe(t('{n} % del plan', { n: percent }))}`} · ${safe(formatDate(session.data.date))}</p></div></div>
+    ${sessionBar(model, session, sets)}
     ${entries.length ? entries.map((entry, index) => exerciseCard(context, entry, index, sets.filter(set => set.data.entryId === entry.id))).join('')
       : `<div class="session-banner">${tx('Agrega un ejercicio para registrar tu primera serie.')}</div>`}
     <div class="session-footer">${button('Agregar ejercicio', 'exercise-add', { symbol: 'plus', disabled: entries.length >= 30 })}${button('Guardar como rutina', 'routine-save', { variant: 'outline', disabled: !entries.length, attrs: `data-id="${session.id}"` })}</div>
     </div>`;
+}
+
+// Fixed bar above the bottom navigation: stopwatch (tap to pause), rest countdown and Finish, within thumb reach.
+function sessionBar(model, session, sets) {
+  const lastAt = sets.reduce((latest, set) => Math.max(latest, set.data.at || 0), 0);
+  const paused = Boolean(pauseState(session.id).pausedAt);
+  const rest = restLeft(session.id);
+  const idle = idleMinutes(session, lastAt);
+  return `<div class="session-bar" data-session="${session.id}">
+    ${idle ? `<p class="session-idle" role="status">${tx('¿Sigues entrenando? Tu última serie fue hace {n} min.', { n: idle })}</p>` : ''}
+    <div class="rest-row" data-rest${rest > 0 ? '' : ' hidden'}><span>${tx('Descanso')}</span><strong data-rest-left>${rest > 0 ? clock(rest * 1000) : ''}</strong>
+      ${button('+30 s', 'rest-add', { variant: 'outline' })}${button('Saltar', 'rest-skip', { variant: 'outline' })}</div>
+    <div class="bar-row"><button type="button" class="timer${paused ? ' paused' : ''}" data-action="timer-toggle" aria-label="${tx(paused ? 'Reanudar' : 'Pausar')}" title="${tx(paused ? 'Reanudar' : 'Pausar')}">${icon(paused ? 'play' : 'pause')}<span class="timer-text"><span data-timer>${clock(activeMs(session))}</span><small>${tx(paused ? 'En pausa' : 'Tiempo de sesión')}</small></span></button>
+      ${button('Finalizar', 'finish', { symbol: 'check' })}</div></div>`;
+}
+
+export function sessionSummary(model, session) {
+  const { entries, completed, target, percent } = sessionCompletion(model, session);
+  const planned = entries.filter(entry => entry.target);
+  const full = planned.filter(entry => entry.done >= entry.target).length;
+  const worked = [...new Set(entries.filter(entry => entry.done).flatMap(entry => EXERCISES[entry.exerciseId]?.primary ?? []))];
+  const items = [
+    ['Duración', session.data.minutes ? duration(session.data.minutes) : '—'],
+    ['Cumplimiento', percent === null ? '—' : percentText(percent)],
+    ['Series', target ? t('{done} de {target}', { done: completed, target }) : String(entries.reduce((total, entry) => total + entry.done, 0))],
+    ['Ejercicios completos', planned.length ? t('{done} de {target}', { done: full, target: planned.length }) : '—'],
+  ];
+  return `<p class="muted">${titleOfSession(session.data)} · ${safe(formatDate(session.data.date))}</p>
+    <dl class="summary-grid">${items.map(([label, value]) => `<div><dt>${tx(label)}</dt><dd>${safe(value)}</dd></div>`).join('')}</dl>
+    ${percent !== null ? `<div class="summary-bar" aria-hidden="true"><span style="width:${Math.min(100, percent)}%"></span></div>` : ''}
+    ${worked.length ? `<p class="small muted">${tx('Músculos trabajados')}: ${safe(new Intl.ListFormat(currentLocale(), { type: 'conjunction' }).format(worked.map(id => muscleName(id))))}</p>` : ''}
+    <div class="dialog-actions">${button('Ver historial', 'dialog-close')}</div>`;
 }
 
 function sessionHistoryActions(record) {
@@ -629,6 +704,14 @@ function sessionHistoryActions(record) {
   </div>`;
 }
 
+const percentText = value => new Intl.NumberFormat(currentLocale(), { style: 'percent' }).format(value / 100);
+
+// "52 min · 85 % · 18 sets" for finished gym sessions.
+function gymMeta(model, session, setCount) {
+  const percent = session.data.endedAt ? sessionCompletion(model, session).percent : null;
+  return [session.data.endedAt && session.data.minutes ? safe(duration(session.data.minutes)) : '', percent === null ? '' : percentText(percent), count(setCount, 'serie')].filter(Boolean).join(' · ');
+}
+
 export function historyPage(context) {
   const { model, historyFilter, openHistory } = context;
   const units = model.profile.units;
@@ -640,7 +723,7 @@ export function historyPage(context) {
     <div class="filters"><label class="field">${tx('Ejercicio')}<select id="history-filter" aria-label="${tx('Ejercicio')}">${option('', 'Todos los ejercicios', filter)}${exerciseIds.map(id => option(id, EXERCISES[id].name, filter)).join('')}</select></label></div>
     <div class="history-list">${records.length ? records.map(({ id, data }) => {
       const sets = sessionSets(model, id).filter(set => !filter || filter === set.data.exerciseId);
-      return `<details class="history-item" data-history="${id}"${openHistory.has(id) ? ' open' : ''}><summary><span class="history-title">${titleOfSession(data)}</span><span class="history-meta">${safe(formatDate(data.date))} · ${data.kind === 'cardio' ? safe(activityDetails(data)) : count(sets.length, 'serie')}</span></summary><div class="history-body">
+      return `<details class="history-item" data-history="${id}"${openHistory.has(id) ? ' open' : ''}><summary><span class="history-title">${titleOfSession(data)}</span><span class="history-meta">${safe(formatDate(data.date))} · ${data.kind === 'cardio' ? safe(activityDetails(data)) : gymMeta(model, { id, data }, sets.length)}</span></summary><div class="history-body">
       ${data.kind === 'cardio' ? `<p>${tx(data.inGym ? 'Realizado en gimnasio' : 'Realizado fuera del gimnasio')}</p>` : data.entries.filter(entry => !filter || filter === entry.exerciseId).map(entry => `<div class="stack"><h3>${tx(EXERCISES[entry.exerciseId]?.name ?? entry.exerciseId)}</h3>${setRows(sets.filter(set => set.data.entryId === entry.id), units)}</div>`).join('')}
       ${sessionHistoryActions({ id, data })}</div></details>`;
     }).join('') : `<p class="empty">${tx('Tu historial aparecerá al registrar un entrenamiento.')}</p>`}</div></section></div>`;

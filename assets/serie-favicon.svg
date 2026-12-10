@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="200 200 1200 1200">
+  <title>Serie</title>
+  <style>g { fill: #000; } .ring { stroke: #000; } @media (prefers-color-scheme: dark) { g { fill: #fff; } .ring { stroke: #fff; } }</style>
+  <g>
+    <path d="M630 200h340a81 81 0 0 1 81 81v60H549v-60a81 81 0 0 1 81-81Z"/>
+    <path d="M549 1259h502v60a81 81 0 0 1-81 81H630a81 81 0 0 1-81-81Z"/>
+    <rect x="500" y="700" width="90" height="200" rx="45"/>
+    <rect x="610" y="640" width="110" height="320" rx="55"/>
+    <rect x="740" y="755" width="120" height="90" rx="45"/>
+    <rect x="880" y="640" width="110" height="320" rx="55"/>
+    <rect x="1010" y="700" width="90" height="200" rx="45"/>
+  </g>
+  <rect class="ring" x="360" y="395" width="880" height="810" rx="200" fill="none" stroke-width="110"/>
+</svg>
