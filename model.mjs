@@ -8,13 +8,19 @@ export const DEFAULT_PROFILE = {
 
 export const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 export const FULL_BODY_DAYS = [0, 2, 4];
+const namedFullBody = {
+  0: 'Lunes · empuje y tirón',
+  2: 'Miércoles · espalda, femoral y pantorrilla',
+  4: 'Viernes · fuerza unilateral y torso',
+};
 
 export function routineDay(title) {
-  return FULL_BODY_DAYS.find(day => title === `Full body · ${DAY_NAMES[day]}`) ?? -1;
+  return FULL_BODY_DAYS.find(day => title === namedFullBody[day] || title === `Full body · ${DAY_NAMES[day]}`) ?? -1;
 }
 
 export function fullBodyRoutines(model) {
-  return FULL_BODY_DAYS.map(day => model.routines.find(item => routineDay(item.data.title) === day)).filter(Boolean);
+  return FULL_BODY_DAYS.map(day => model.routines.find(item => item.data.title === namedFullBody[day])
+    ?? model.routines.find(item => routineDay(item.data.title) === day)).filter(Boolean);
 }
 
 export function dateKey(date = new Date()) {
@@ -91,9 +97,10 @@ export function weeklyRoutineCompletion(model, today) {
   const week = model.sessions.filter(({ data }) => data.kind === 'gym' && data.date >= start && data.date <= today);
   return fullBodyRoutines(model).map(routine => {
     const { title, entries } = routine.data;
+    const day = routineDay(title);
     const expected = new Set(entries.map(entry => entry.exerciseId));
     const finished = new Set();
-    for (const session of week.filter(item => item.data.title === title)) {
+    for (const session of week.filter(item => routineDay(item.data.title) === day)) {
       for (const entry of sessionCompletion(model, session).entries) {
         if (expected.has(entry.exerciseId) && entry.target && entry.done >= entry.target) finished.add(entry.exerciseId);
       }
@@ -372,7 +379,8 @@ export function buildPlan(model, today = dateKey()) {
         plan.push({ date, status: 'past', title: 'Sin visita registrada' });
         continue;
       }
-      const routine = saved ? routines.find(item => item.data.title === saved.title) : fixed.has(date) ? byDay.get(dayIndex(date)) : null;
+      const routine = saved ? model.routines.find(item => routineDay(saved.title) >= 0 && item.data.title === saved.title)
+        : fixed.has(date) ? byDay.get(dayIndex(date)) : null;
       if (saved?.rest || !saved && !routine && !regularSet.has(date)) {
         plan.push({ date, status: 'rest', title: 'Descanso' });
         continue;
