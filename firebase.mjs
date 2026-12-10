@@ -3,8 +3,8 @@ import {
   getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
-  collection, doc, getDocFromServer, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager,
-  runTransaction, serverTimestamp, setDoc, writeBatch,
+  addDoc, collection, deleteDoc, doc, documentId, getCountFromServer, getDoc, getDocFromServer, getDocs, getDocsFromServer, increment, initializeFirestore,
+  limit, onSnapshot, orderBy, persistentLocalCache, persistentMultipleTabManager, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { addSample, dayKey, dayMs, parseSample, summarizeUsage, usageWindow } from './usage-data.mjs';
 
@@ -153,6 +153,150 @@ export async function readUsage(days) {
   }));
   return { total, registered, ...summarizeUsage(rows, window) };
 }
+
+// ---- Community: public profiles, follows, shared routines, activity posts and "Fuerza" reactions.
+// Everything here is opt-in; private training records stay under users/{uid}/training.
+
+function me() {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign-in required');
+  return uid;
+}
+
+const plain = snapshot => snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
+const millis = value => value?.toMillis?.() ?? 0;
+
+export function currentUid() { return auth.currentUser?.uid ?? null; }
+export function currentName() { return auth.currentUser?.displayName ?? ''; }
+
+export async function getProfile(uid = me()) { return plain(await getDocFromServer(doc(db, 'profiles', uid))); }
+
+export async function saveProfile({ name, bio, sports }) {
+  const uid = me();
+  const ref = doc(db, 'profiles', uid);
+  const existing = await getDocFromServer(ref);
+  const data = { uid, name, nameLower: name.toLocaleLowerCase(), bio, sports, updatedAt: serverTimestamp() };
+  await setDoc(ref, existing.exists() ? { ...data, createdAt: existing.data().createdAt } : { ...data, createdAt: serverTimestamp() });
+}
+
+export async function searchProfiles(text) {
+  const needle = text.trim().toLocaleLowerCase();
+  const base = collection(db, 'profiles');
+  const found = await getDocsFromServer(needle
+    ? query(base, where('nameLower', '>=', needle), where('nameLower', '<=', `${needle}`), limit(20))
+    : query(base, orderBy('updatedAt', 'desc'), limit(20)));
+  return found.docs.map(plain);
+}
+
+export async function following() {
+  const found = await getDocsFromServer(query(collection(db, 'follows'), where('follower', '==', me())));
+  return found.docs.map(item => item.data().followed);
+}
+
+export async function setFollow(uid, on) {
+  const ref = doc(db, 'follows', `${me()}_${uid}`);
+  if (on) await setDoc(ref, { follower: me(), followed: uid, at: serverTimestamp() });
+  else await deleteDoc(ref);
+}
+
+export async function followerCount(uid) {
+  const result = await getCountFromServer(query(collection(db, 'follows'), where('followed', '==', uid)));
+  return result.data().count;
+}
+
+export async function blocked() {
+  const found = await getDocsFromServer(query(collection(db, 'blocks'), where('blocker', '==', me())));
+  return found.docs.map(item => item.data().blocked);
+}
+
+export async function setBlock(uid, on) {
+  const ref = doc(db, 'blocks', `${me()}_${uid}`);
+  if (on) await setDoc(ref, { blocker: me(), blocked: uid, at: serverTimestamp() });
+  else await deleteDoc(ref);
+}
+
+export function report(kind, target, reason) {
+  return addDoc(collection(db, 'reports'), { reporter: me(), kind, target, reason, at: serverTimestamp() });
+}
+
+export async function isAdmin() {
+  const uid = auth.currentUser?.uid;
+  return uid ? (await getDoc(doc(db, 'usageAdmins', uid))).exists() : false;
+}
+
+export async function publishRoutine(id, routine) {
+  const uid = me();
+  const ref = id ? doc(db, 'sharedRoutines', id) : doc(collection(db, 'sharedRoutines'));
+  const existing = id ? await getDocFromServer(ref) : null;
+  const data = { ...routine, owner: uid, updatedAt: serverTimestamp() };
+  if (existing?.exists()) await updateDoc(ref, data);
+  else await setDoc(ref, { ...data, saves: 0, createdAt: serverTimestamp() });
+  return ref.id;
+}
+
+export function unpublishRoutine(id) { return deleteDoc(doc(db, 'sharedRoutines', id)); }
+
+export async function sharedRoutine(id) { return plain(await getDocFromServer(doc(db, 'sharedRoutines', id))); }
+
+export async function publicRoutines() {
+  const found = await getDocsFromServer(query(collection(db, 'sharedRoutines'), where('visibility', '==', 'public'), orderBy('createdAt', 'desc'), limit(60)));
+  return found.docs.map(plain);
+}
+
+export async function mySharedRoutines() {
+  const found = await getDocsFromServer(query(collection(db, 'sharedRoutines'), where('owner', '==', me())));
+  return found.docs.map(plain);
+}
+
+// One save per person: the marker document and the counter change together.
+export async function countRoutineSave(id) {
+  const uid = me();
+  const marker = doc(db, 'routineSaves', `${id}_${uid}`);
+  const ref = doc(db, 'sharedRoutines', id);
+  await runTransaction(db, async transaction => {
+    if ((await transaction.get(marker)).exists()) return;
+    transaction.set(marker, { routine: id, user: uid, at: serverTimestamp() });
+    transaction.update(ref, { saves: increment(1) });
+  });
+}
+
+export async function publishPost(sessionId, post) {
+  const uid = me();
+  const ref = doc(db, 'posts', `${uid}_${sessionId}`);
+  const existing = await getDocFromServer(ref);
+  if (existing.exists()) return ref.id;
+  await setDoc(ref, { ...post, owner: uid, fuerza: 0, createdAt: serverTimestamp() });
+  return ref.id;
+}
+
+export function deletePost(id) { return deleteDoc(doc(db, 'posts', id)); }
+
+export async function feed(uids) {
+  const chunks = [];
+  for (let index = 0; index < uids.length; index += 30) chunks.push(uids.slice(index, index + 30));
+  const pages = await Promise.all(chunks.map(chunk => getDocsFromServer(query(collection(db, 'posts'), where('owner', 'in', chunk), orderBy('createdAt', 'desc'), limit(30)))));
+  return pages.flatMap(page => page.docs.map(plain)).sort((a, b) => millis(b.createdAt) - millis(a.createdAt)).slice(0, 40)
+    .map(post => ({ ...post, at: millis(post.createdAt) }));
+}
+
+export async function givenFuerza(postIds) {
+  const uid = me();
+  const checks = await Promise.all(postIds.map(id => getDoc(doc(db, 'fuerza', `${id}_${uid}`)).then(item => item.exists() ? id : null, () => null)));
+  return checks.filter(Boolean);
+}
+
+export async function giveFuerza(postId) {
+  const uid = me();
+  const marker = doc(db, 'fuerza', `${postId}_${uid}`);
+  const ref = doc(db, 'posts', postId);
+  await runTransaction(db, async transaction => {
+    if ((await transaction.get(marker)).exists()) return;
+    transaction.set(marker, { post: postId, user: uid, at: serverTimestamp() });
+    transaction.update(ref, { fuerza: increment(1) });
+  });
+}
+
+export { documentId };
 
 export function recordsFor(uid) {
   const records = collection(db, 'users', uid, 'training');

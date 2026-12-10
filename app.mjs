@@ -3,10 +3,12 @@ import { duplicateActivity, readActivityFile, stravaSummary } from './activities
 import { currentLocale, LANGUAGES, setLanguage, t } from './i18n.mjs';
 import {
   DAY_NAMES, activeSession, addDays, buildPlan, dateKey, displayWeight, formatDate,
-  exerciseHistory, exerciseTrends, kg, monday, planSettings, previousExerciseSessions, progression, quickExercises, readModel, readiness, sessionSets, settings,
+  exerciseHistory, exerciseTrends, kg, monday, planSettings, previousExerciseSessions, progression, quickExercises, readModel, readiness, sessionCompletion, sessionSets, settings,
 } from './model.mjs';
 import { routineLabel } from './routine-names.mjs';
 import { createStore, readLocal, uid } from './store.mjs';
+import { streakState, STREAK_GOALS } from './streak.mjs';
+import { communityPage, ROUTINE_TAGS, sharedRoutinePage, shareUrl } from './community-views.mjs';
 import { activeMs, addRest, buzz, clearTimer, clock, finishMinutes, keepAwake, restLeft, startRest, stopRest, togglePause } from './session-timer.mjs';
 import { createUsageClock, dashboardMarkup } from './usage.mjs';
 import {
@@ -17,7 +19,10 @@ import {
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
-const pages = { hoy: todayPage, plan: planPage, progreso: progressPage, historial: historyPage, sesion: sessionPage };
+const pages = { hoy: todayPage, plan: planPage, progreso: progressPage, historial: historyPage, sesion: sessionPage, comunidad: communityPage, rutina: sharedRoutinePage };
+const freshCommunity = () => ({ tab: 'rutinas', tag: '', loading: false, error: '', loadedAt: 0, routines: [], posts: [], given: new Set(), people: [], following: new Set(), blocked: new Set(), profile: undefined, followers: 0, search: '', admin: false });
+let community = freshCommunity();
+let sharedView = { id: '', loading: false, routine: null };
 const drafts = new Map();
 const openHistory = new Set();
 const introduced = new Set();
@@ -47,13 +52,14 @@ let authPhase = 'starting';
 let toastTimer;
 let store = createStore({ change: storeChanged });
 
-function route() { const page = location.hash.slice(1); return Object.hasOwn(pages, page) ? page : 'hoy'; }
+function route() { const page = location.hash.slice(1).split('/')[0]; return Object.hasOwn(pages, page) ? page : 'hoy'; }
+function routeId() { return decodeURIComponent(location.hash.slice(1).split('/')[1] ?? ''); }
 
 function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, quickAll, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
+  return { model, today, session, user, community, sharedView, streak: streakState(model, today), ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, quickAll, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
 }
 
 function renderChrome() {
@@ -82,6 +88,189 @@ function render() {
   main.innerHTML = pages[route()](view);
   timerSession = view.session;
   void keepAwake(Boolean(view.session) && route() === 'sesion');
+}
+
+// ---- Community: loaded on demand from Firestore; nothing here touches private training records.
+const MILESTONES = [1, 10, 50, 100, 500, 1000, 5000];
+
+function communityError(error) {
+  if (!navigator.onLine) return 'Necesitas conexión para usar la Comunidad.';
+  return error?.code === 'permission-denied' ? 'No tienes permiso para esta acción.' : 'No se pudo completar. Intenta de nuevo.';
+}
+
+async function loadCommunityTab() {
+  if (community.tab === 'rutinas') community.routines = await firebase.publicRoutines();
+  if (community.tab === 'siguiendo') {
+    community.posts = await firebase.feed([...community.following, user.uid]);
+    community.given = new Set(community.posts.length ? await firebase.givenFuerza(community.posts.map(post => post.id)) : []);
+  }
+  if (community.tab === 'personas') {
+    community.people = await firebase.searchProfiles(community.search);
+    if (community.profile) community.followers = await firebase.followerCount(user.uid);
+  }
+}
+
+async function communityTask(task) {
+  community.loading = true;
+  community.error = '';
+  if (route() === 'comunidad') render();
+  try { await task(); } catch (error) { community.error = communityError(error); }
+  community.loading = false;
+  if (route() === 'comunidad') render();
+}
+
+function loadCommunity(force = false) {
+  if (!user || !firebase || community.loading || !force && community.loadedAt && Date.now() - community.loadedAt < 60000) return;
+  return communityTask(async () => {
+    const [profile, follows, blocks, admin] = await Promise.all([firebase.getProfile(), firebase.following(), firebase.blocked(), firebase.isAdmin().catch(() => false)]);
+    Object.assign(community, { profile, following: new Set(follows), blocked: new Set(blocks), admin });
+    await loadCommunityTab();
+    community.loadedAt = Date.now();
+    void checkMilestones();
+  });
+}
+
+async function checkMilestones() {
+  if (!user || !firebase) return;
+  try {
+    for (const item of await firebase.mySharedRoutines()) {
+      const key = `serie-saves-${item.id}`;
+      const reached = MILESTONES.filter(mark => (item.saves ?? 0) >= mark).at(-1) ?? 0;
+      if (reached > Number(localStorage.getItem(key) || 0)) {
+        localStorage.setItem(key, String(reached));
+        notice(t(reached === 1 ? '¡Alguien guardó tu rutina «{title}»!' : '¡{n} personas han guardado tu rutina «{title}»!', { n: reached, title: item.title }));
+      }
+    }
+  } catch { /* offline or no shared routines */ }
+}
+
+async function loadShared(id) {
+  if (!firebase || !id || sharedView.id === id && (sharedView.loading || sharedView.routine)) return;
+  sharedView = { id, loading: true, routine: null };
+  render();
+  try { sharedView.routine = await firebase.sharedRoutine(id); } catch { sharedView.routine = null; }
+  sharedView.loading = false;
+  if (route() === 'rutina') render();
+}
+
+function routeLoaders() {
+  if (route() === 'comunidad') void loadCommunity();
+  if (route() === 'rutina') void loadShared(routeId());
+}
+
+async function ensureProfile(next) {
+  if (!user || !firebase) { notice('Entra con Google para usar la Comunidad.'); return false; }
+  if (community.profile === undefined) community.profile = await firebase.getProfile().catch(() => null);
+  if (community.profile) return true;
+  publicProfileDialog(next);
+  return false;
+}
+
+const SPORT_TAGS = ['running', 'natacion', 'ciclismo', 'tenis', 'voley', 'futbol', 'basquet', 'fuerza'];
+
+function publicProfileDialog(next = '') {
+  const profile = community.profile;
+  openDialog(profile ? 'Editar perfil' : 'Crear perfil público', `${field('Nombre público', 'name', profile?.name ?? firebase?.currentName() ?? '', 'required minlength="2" maxlength="40" autocomplete="name"')}
+    <label class="field">${tx('Sobre ti (opcional)')}<textarea name="bio" maxlength="160" rows="2">${safe(profile?.bio ?? '')}</textarea></label>
+    <fieldset><legend>${tx('Deportes')}</legend><div class="choices">${SPORT_TAGS.map(tag => `<label><input type="checkbox" name="sports" value="${tag}"${profile?.sports?.includes(tag) ? ' checked' : ''}>${tx(ROUTINE_TAGS[tag])}</label>`).join('')}</div></fieldset>
+    <p class="small muted">${tx('Otras personas de Serie verán tu nombre, tus deportes y lo que decidas publicar. Tu historial, pesos y medidas siguen siendo privados.')}</p>
+    <div class="dialog-actions">${submitButton(profile ? 'Guardar cambios' : 'Crear perfil')}</div>`, 'public-profile', `data-next="${safe(next)}"`);
+}
+
+async function savePublicProfile(form, values) {
+  const name = String(values.get('name') ?? '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 40) return formError('Escribe un nombre de 2 a 40 caracteres.');
+  try {
+    await firebase.saveProfile({ name, bio: String(values.get('bio') ?? '').trim().slice(0, 160), sports: values.getAll('sports').slice(0, 6) });
+    community.profile = await firebase.getProfile();
+    const next = form.dataset.next ?? '';
+    dialog.close();
+    notice('Perfil guardado.');
+    if (next.startsWith('publish:')) void publishDialog(next.slice(8));
+    else if (next.startsWith('post:')) void publishPost(next.slice(5));
+    else render();
+  } catch (error) { formError(communityError(error)); }
+}
+
+async function publishDialog(routineId) {
+  const routine = store.records[routineId];
+  if (routine?.type !== 'routine' || routine.data.deleted || !(await ensureProfile(`publish:${routineId}`))) return;
+  if (!community.loadedAt) community.admin = await firebase.isAdmin().catch(() => false);
+  const current = routine.data.shared ? await firebase.sharedRoutine(routine.data.shared).catch(() => null) : null;
+  const tags = current?.tags ?? [];
+  openDialog(current ? 'Editar publicación' : 'Publicar rutina', `<p><strong>${safe(routineLabel(routine.data.title))}</strong></p>
+    <fieldset><legend>${tx('¿Quién puede verla?')}</legend><div class="choices stacked">
+      <label><input type="radio" name="visibility" value="public"${current?.visibility !== 'link' ? ' checked' : ''}><span><strong>${tx('Todo el mundo')}</strong><small>${tx('Aparece en Comunidad y cualquiera con el enlace puede abrirla.')}</small></span></label>
+      <label><input type="radio" name="visibility" value="link"${current?.visibility === 'link' ? ' checked' : ''}><span><strong>${tx('Solo con el enlace')}</strong><small>${tx('No aparece en Comunidad; solo la ve quien reciba el enlace.')}</small></span></label></div></fieldset>
+    <fieldset><legend>${tx('Categorías (hasta 4)')}</legend><div class="choices">${Object.entries(ROUTINE_TAGS).map(([tag, label]) => `<label><input type="checkbox" name="tags" value="${tag}"${tags.includes(tag) ? ' checked' : ''}>${tx(label)}</label>`).join('')}</div></fieldset>
+    <label class="field">${tx('Descripción (opcional)')}<textarea name="description" maxlength="300" rows="3" placeholder="${tx('Para quién es, cuántos días por semana, qué necesitas.')}">${safe(current?.description ?? '')}</textarea></label>
+    <label class="checkbox"><input type="checkbox" name="notes"${current?.entries?.some(entry => entry.note) ? ' checked' : ''}>${tx('Incluir mis notas de cada ejercicio')}</label>
+    ${community.admin ? `<label class="checkbox"><input type="checkbox" name="official"${current?.official ? ' checked' : ''}>${tx('Rutina oficial de Serie')}</label>` : ''}
+    <p class="small muted">${tx('Se publican los ejercicios, las series y las repeticiones. Tus pesos e historial no se publican.')}</p>
+    <div class="dialog-actions">${submitButton(current ? 'Guardar cambios' : 'Publicar')}</div>`, 'publish-routine', `data-id="${routineId}"`);
+}
+
+async function publishRoutineForm(form, values) {
+  const routine = store.records[form.dataset.id];
+  if (routine?.type !== 'routine' || !community.profile) return;
+  const tags = values.getAll('tags').filter(tag => ROUTINE_TAGS[tag]);
+  if (tags.length > 4) return formError('Elige hasta 4 categorías.');
+  const notes = values.has('notes');
+  const entries = routine.data.entries.filter(entry => EXERCISES[entry.exerciseId]).slice(0, 30).map(({ exerciseId, target }) => ({
+    exerciseId, sets: target?.sets ?? 3, min: target?.min ?? 8, max: target?.max ?? 12, ...(notes && target?.note ? { note: target.note.slice(0, 250) } : {}),
+  }));
+  if (!entries.length) return formError('La rutina necesita al menos un ejercicio.');
+  const data = {
+    ownerName: community.profile.name, title: routineLabel(routine.data.title).slice(0, 100), description: String(values.get('description') ?? '').trim().slice(0, 300),
+    tags, visibility: values.get('visibility') === 'link' ? 'link' : 'public', official: Boolean(community.admin && values.has('official')), entries,
+  };
+  try {
+    const id = await firebase.publishRoutine(routine.data.shared || null, data);
+    if (routine.data.shared !== id) store.save([{ id: routine.id, type: 'routine', data: { ...routine.data, shared: id } }]);
+    community.loadedAt = 0;
+    sharedView = { id: '', loading: false, routine: null };
+    shareResult(id, data.visibility);
+  } catch (error) { formError(communityError(error)); }
+}
+
+function shareResult(id, visibility) {
+  openDialog('Rutina publicada', `<p>${tx(visibility === 'public' ? 'Tu rutina aparece en Comunidad y cualquiera con el enlace puede abrirla.' : 'Solo quienes tengan el enlace pueden abrirla.')}</p>
+    <label class="field">${tx('Enlace')}<input id="share-url" readonly value="${safe(shareUrl(id))}"></label>
+    <div class="dialog-actions">${button('Copiar enlace', 'share-link', { variant: 'outline', attrs: `data-id="${safe(id)}"` })}${navigator.share ? button('Compartir', 'share-native', { symbol: 'share', attrs: `data-id="${safe(id)}"` }) : ''}<a class="btn outline" href="#rutina/${safe(id)}">${tx('Ver publicación')}</a></div>`);
+}
+
+async function publishPost(id) {
+  const { model } = context();
+  const session = model.sessions.find(record => record.id === id);
+  if (!session?.data.endedAt || !community.profile) return;
+  const gym = session.data.kind === 'gym';
+  const sets = sessionSets(model, id).filter(set => !set.data.warmup);
+  const muscles = [...new Set(sets.flatMap(set => EXERCISES[set.data.exerciseId]?.primary ?? []))].slice(0, 20);
+  const title = gym ? t(routineLabel(session.data.title)) : t(CARDIO[session.data.mode] ?? session.data.title);
+  try {
+    await firebase.publishPost(id, {
+      ownerName: community.profile.name, kind: gym ? 'gym' : 'cardio', title: title.slice(0, 100), date: session.data.date,
+      minutes: session.data.minutes ?? null, sets: gym ? sets.length : null, percent: gym ? sessionCompletion(model, session).percent : null,
+      muscles, distance: session.data.distance ?? null, mode: session.data.mode ?? null,
+    });
+    if (dialog.open) dialog.close();
+    community.loadedAt = 0;
+    notice('Publicado en Comunidad.');
+  } catch (error) { notice(communityError(error)); }
+}
+
+async function sendReport(form, values) {
+  try {
+    await firebase.report(form.dataset.kind, form.dataset.target, `${values.get('reason') ?? ''} ${String(values.get('detail') ?? '').trim()}`.trim().slice(0, 300));
+    dialog.close();
+    notice('Gracias. Revisaremos la denuncia.');
+  } catch (error) { formError(communityError(error)); }
+}
+
+function saveStreak(changes) {
+  const { model } = context();
+  const streak = { goal: 5, pauses: [], ...model.profile.streak, ...changes };
+  store.save([{ id: 'profile', type: 'profile', data: { ...model.profile, streak: { goal: streak.goal, pauses: streak.pauses.slice(-20) } } }]);
 }
 
 // Updates the stopwatch and rest countdown every second without re-rendering the page.
@@ -722,6 +911,110 @@ const actions = {
   },
   sync() { store.retry(); if (!user) accountDialog(); else notice(store.status().label); },
   'dialog-close'() { dialog.close(); },
+  'streak-goal'({ goal }) {
+    if (!STREAK_GOALS.includes(Number(goal))) return;
+    saveStreak({ goal: Number(goal) });
+    notice('Compromiso guardado. ¡A por la racha!');
+  },
+  'streak-edit'() {
+    const { streak } = context();
+    openDialog('Ajustar racha', `<fieldset><legend>${tx('Días activos por semana')}</legend><div class="choices">${STREAK_GOALS.map(goal => `<label><input type="radio" name="goal" value="${goal}"${goal === streak.goal ? ' checked' : ''}>${tx('{n} días', { n: goal })}</label>`).join('')}</div></fieldset>
+      <p class="small muted">${tx('Los otros días de la semana son descanso y no rompen tu racha.')}</p>
+      <label class="checkbox"><input type="checkbox" name="pause"${streak.paused ? ' checked' : ''}>${tx('Pausar la racha por enfermedad, lesión o viaje')}</label>
+      <p class="small muted">${tx('Mientras está en pausa, los días sin actividad no la rompen. Desmárcalo al volver.')}</p>
+      <div class="dialog-actions">${submitButton()}</div>`, 'streak');
+  },
+  'community-tab'({ tab }) {
+    if (!['rutinas', 'siguiendo', 'personas'].includes(tab)) return;
+    community.tab = tab;
+    if (route() !== 'comunidad') { location.hash = 'comunidad'; return; }
+    if (!community.loadedAt) void loadCommunity(true);
+    else void communityTask(loadCommunityTab);
+  },
+  'community-tag'({ tag }) { community.tag = tag; render(); },
+  'community-search-submit'(_, control) { control.closest('form')?.requestSubmit(); },
+  'profile-public'() { if (user) publicProfileDialog(); else notice('Entra con Google para usar la Comunidad.'); },
+  async follow({ uid: target, on }) {
+    try {
+      await firebase.setFollow(target, on === 'true');
+      if (on === 'true') community.following.add(target); else community.following.delete(target);
+      render();
+      notice(on === 'true' ? 'Ahora sigues a esta persona.' : 'Dejaste de seguir a esta persona.');
+    } catch (error) { notice(communityError(error)); }
+  },
+  async block({ uid: target }) {
+    try {
+      await firebase.setBlock(target, true);
+      if (community.following.has(target)) await firebase.setFollow(target, false);
+      community.following.delete(target);
+      community.blocked.add(target);
+      render();
+      notice('Bloqueaste a esta persona. No verás su contenido.');
+    } catch (error) { notice(communityError(error)); }
+  },
+  report({ kind, target }) {
+    openDialog('Denunciar', `<label class="field">${tx('Motivo')}<select name="reason">${['Contenido inapropiado', 'Spam o publicidad', 'Información peligrosa para la salud', 'Otro'].map(reason => option(reason, reason, '')).join('')}</select></label>
+      <label class="field">${tx('Detalles (opcional)')}<textarea name="detail" maxlength="200" rows="2"></textarea></label>
+      <div class="dialog-actions">${submitButton('Enviar denuncia')}</div>`, 'report', `data-kind="${safe(kind)}" data-target="${safe(target)}"`);
+  },
+  async fuerza({ id }) {
+    const post = community.posts.find(item => item.id === id);
+    if (!post || community.given.has(id)) return;
+    community.given.add(id);
+    post.fuerza = (post.fuerza ?? 0) + 1;
+    buzz(30);
+    render();
+    try { await firebase.giveFuerza(id); } catch (error) { community.given.delete(id); post.fuerza -= 1; render(); notice(communityError(error)); }
+  },
+  'post-delete'({ id }) {
+    openDialog('Eliminar publicación', `<p class="muted">${tx('La publicación dejará de verse en Comunidad. Tu entrenamiento sigue en tu historial.')}</p>
+      <div class="dialog-actions">${button('Eliminar publicación', 'post-delete-confirm', { variant: 'danger', attrs: `data-id="${safe(id)}"` })}</div>`);
+  },
+  async 'post-delete-confirm'({ id }) {
+    try { await firebase.deletePost(id); community.posts = community.posts.filter(post => post.id !== id); dialog.close(); render(); notice('Publicación eliminada.'); }
+    catch (error) { notice(communityError(error)); }
+  },
+  'routine-publish'({ id }) { if (dialog.open) dialog.close(); void publishDialog(id); },
+  async 'post-publish'({ id }) { if (await ensureProfile(`post:${id}`)) await publishPost(id); },
+  async 'shared-save'({ id }) {
+    const item = sharedView.routine;
+    if (!item || item.id !== id || !user) return;
+    const { model } = context();
+    const taken = new Set(model.routines.map(routine => routine.data.title.toLowerCase()));
+    let title = item.title.slice(0, 95);
+    for (let copy = 2; taken.has(title.toLowerCase()); copy += 1) title = `${item.title.slice(0, 90)} (${copy})`;
+    const entries = item.entries.filter(entry => EXERCISES[entry.exerciseId]).map(entry => entryFor(entry.exerciseId, model.profile, {
+      sets: entry.sets, min: entry.min, max: entry.max, step: EXERCISES[entry.exerciseId].step, ...(entry.note ? { note: entry.note } : {}),
+    }));
+    store.save([{ id: uid(), type: 'routine', data: { title, entries, basedOn: { id: item.id, owner: item.ownerName.slice(0, 40) } } }]);
+    if (item.owner !== user.uid) {
+      try { await firebase.countRoutineSave(id); item.saves = (item.saves ?? 0) + 1; } catch { /* the routine is saved locally either way */ }
+    }
+    render();
+    notice('Rutina guardada en Mis rutinas.');
+  },
+  async 'share-link'({ id }) {
+    const url = shareUrl(id);
+    try { await navigator.clipboard.writeText(url); notice('Enlace copiado.'); }
+    catch { const input = document.querySelector('#share-url'); input?.select(); notice(input ? 'Copia el enlace seleccionado.' : url); }
+  },
+  async 'share-native'({ id }) { try { await navigator.share({ title: 'Serie', text: t('Mira esta rutina en Serie'), url: shareUrl(id) }); } catch { /* cancelled */ } },
+  unpublish({ id }) {
+    openDialog('Dejar de publicar', `<p class="muted">${tx('La rutina dejará de verse en Comunidad y el enlace dejará de funcionar. Quienes ya la guardaron la conservan.')}</p>
+      <div class="dialog-actions">${button('Dejar de publicar', 'unpublish-confirm', { variant: 'danger', attrs: `data-id="${safe(id)}"` })}</div>`);
+  },
+  async 'unpublish-confirm'({ id }) {
+    try {
+      await firebase.unpublishRoutine(id);
+      const local = Object.values(store.records).find(record => record.type === 'routine' && record.data.shared === id);
+      if (local) { const { shared, ...data } = local.data; store.save([{ id: local.id, type: 'routine', data }]); }
+      dialog.close();
+      community.loadedAt = 0;
+      sharedView = { id: '', loading: false, routine: null };
+      location.hash = 'comunidad';
+      notice('La rutina ya no está publicada.');
+    } catch (error) { notice(communityError(error)); }
+  },
   preferences,
   intro,
   profile: profileDialog,
@@ -1106,6 +1399,19 @@ function submitDialog(form, values, view) {
       energy: Number(values.get('energy')), soreness: Number(values.get('soreness')),
     } }]);
   }
+  if (formType === 'streak') {
+    const goal = Number(values.get('goal'));
+    if (!STREAK_GOALS.includes(goal)) return 'Elige de 3 a 7 días.';
+    const pauses = [...(model.profile.streak?.pauses ?? [])];
+    const open = pauses.findIndex(pause => !pause.to);
+    if (values.has('pause') && open < 0) pauses.push({ from: today, to: null });
+    if (!values.has('pause') && open >= 0) {
+      const to = addDays(today, -1);
+      if (pauses[open].from > to) pauses.splice(open, 1);
+      else pauses[open] = { ...pauses[open], to };
+    }
+    saveStreak({ goal, pauses });
+  }
   if (formType === 'cancel-session' && session) {
     // A cancelled session is closed and sent to Eliminados, so it can still be restored with its sets.
     saveSession(session, { endedAt: Date.now(), minutes: null, effort: null, deleted: true });
@@ -1223,6 +1529,10 @@ document.addEventListener('submit', event => {
   if (form.dataset.form === 'import-activity') { void importActivity(form, values); return; }
   if (form.dataset.form === 'usage-settings') { void saveUsageSettings(form, values.has('consent')); return; }
   if (form.dataset.form === 'garmin-key') { void saveGarminKey(form, values.get('key')); return; }
+  if (form.dataset.form === 'public-profile') { void savePublicProfile(form, values); return; }
+  if (form.dataset.form === 'publish-routine') { void publishRoutineForm(form, values); return; }
+  if (form.dataset.form === 'report') { void sendReport(form, values); return; }
+  if (form.dataset.form === 'community-search') { community.search = String(values.get('q') ?? ''); void communityTask(loadCommunityTab); return; }
   const error = submitDialog(form, values, context());
   if (error) return formError(error);
   dialog.close();
@@ -1300,7 +1610,7 @@ document.addEventListener('toggle', event => {
   else openHistory.delete(id);
 }, true);
 
-window.addEventListener('hashchange', () => { tickUsage(); render(); scrollTo(0, 0); main.focus({ preventScroll: true }); });
+window.addEventListener('hashchange', () => { tickUsage(); render(); routeLoaders(); scrollTo(0, 0); main.focus({ preventScroll: true }); });
 window.addEventListener('online', () => store.retry());
 window.addEventListener('offline', renderChrome);
 window.addEventListener('focus', tickUsage);
@@ -1350,8 +1660,12 @@ async function initializeAuth() {
       garminPreview = undefined;
       drafts.clear();
       openHistory.clear();
+      community = freshCommunity();
+      sharedView = { id: '', loading: false, routine: null };
       render();
       store.start();
+      routeLoaders();
+      if (user) setTimeout(() => void checkMilestones(), 5000);
       if (!user) introduceIfNeeded();
     }, error => { authPhase = 'unavailable'; renderChrome(); notice(authMessage(error)); });
   } catch {

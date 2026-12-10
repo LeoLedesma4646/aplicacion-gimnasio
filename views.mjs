@@ -35,6 +35,9 @@ const paths = {
   cloud: '<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10a4 4 0 0 1-1 8z"/><path d="m9.5 13.5 2 2 3.5-3.5"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/>',
   alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4m0 3v.01"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><path d="M16 4.5a3 3 0 0 1 0 6m2.5 3.7A5 5 0 0 1 21 19v1"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.5m-7.6 6.9 7.6 4.5"/>',
+  flame: '<path d="M12 22c4 0 7-2.7 7-6.6 0-3.1-1.9-5.5-3.6-7.3.1 1.9-.6 3.4-2 4.1.3-3.6-1.7-6.9-4.4-9.2.2 3.2-1.4 5.3-2.9 7.2C4.9 11.9 5 13.3 5 15.4 5 19.3 8 22 12 22z"/>',
 };
 
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? ''}</svg>`;
@@ -52,8 +55,8 @@ export function button(label, action, options = {}) {
 }
 
 export function nav(page) {
-  return [['hoy', 'Hoy', 'home'], ['plan', 'Plan', 'calendar'], ['progreso', 'Mi progreso', 'chart'], ['historial', 'Historial', 'history']].map(([id, label, symbol]) => `
-    <a class="nav-link" href="#${id}"${id === page || page === 'sesion' && id === 'hoy' ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${safe(t(label))}</span></a>`).join('');
+  return [['hoy', 'Hoy', 'home'], ['plan', 'Plan', 'calendar'], ['progreso', 'Mi progreso', 'chart'], ['historial', 'Historial', 'history'], ['comunidad', 'Comunidad', 'users']].map(([id, label, symbol]) => `
+    <a class="nav-link" href="#${id}"${id === page || page === 'sesion' && id === 'hoy' || page === 'rutina' && id === 'comunidad' ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${safe(t(label))}</span></a>`).join('');
 }
 
 export function chrome(page, user, sync, authPhase) {
@@ -61,7 +64,7 @@ export function chrome(page, user, sync, authPhase) {
   return {
     nav: nav(page),
     sidebar: `<button class="nav-link" type="button" data-action="account">${icon('user')}${user ? safe(name) : safe(t('Cuenta y acceso'))}</button>`,
-    breadcrumb: `<span class="muted">${tx('Entrenamiento')}</span>${icon('chevron')}<span>${tx({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso' }[page])}</span>`,
+    breadcrumb: `<span class="muted">${tx('Entrenamiento')}</span>${icon('chevron')}<span>${tx({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso', comunidad: 'Comunidad', rutina: 'Comunidad' }[page])}</span>`,
     actions: `<button class="sync ${sync.tone}" type="button" data-action="sync" aria-label="${tx(sync.label)}" title="${tx(sync.label)}">${icon({ ok: 'cloud', error: 'alert' }[sync.tone] ?? 'phone')}<span class="sync-label">${tx(sync.label)}</span></button>
       ${user ? `<button class="btn outline icon-only" data-action="account" aria-label="${tx('Cuenta de {name}', { name })}"><span class="avatar">${safe(name[0])}</span></button>`
       : button('Entrar con Google', 'google', { variant: 'outline', disabled: authPhase === 'starting' })}`,
@@ -145,11 +148,12 @@ export function routinePreview(routine, model) {
     ({ ...entry, target: entry.target ?? settings(EXERCISES[entry.exerciseId], model.profile) }));
   const attrs = `data-id="${routine.id}"`;
   const usual = usualMinutes(model, routine.data.title);
-  return `${usual ? `<p class="routine-duration">${icon('clock')}${tx('Suele tomarte {n} min', { n: usual })}</p>` : ''}
+  const origin = routine.data.basedOn ? `<p class="small muted">${tx('Basada en la rutina de {name}', { name: routine.data.basedOn.owner })}</p>` : '';
+  return `${origin}${usual ? `<p class="routine-duration">${icon('clock')}${tx('Suele tomarte {n} min', { n: usual })}</p>` : ''}
     ${atlas(model, zonesFor(entries.map(entry => ({ exerciseId: entry.exerciseId, sets: entry.target.sets }))), 'planned', { scope: 'routine' })}
     <ol class="simple-list">${entries.map(entry => `<li class="row"><div><strong>${tx(EXERCISES[entry.exerciseId].name)}</strong>
       ${entry.target.note ? `<p class="small muted">${safe(entry.target.note)}</p>` : ''}</div><span>${safe(targetText(entry.target, EXERCISES[entry.exerciseId]))}</span></li>`).join('')}</ol>
-    <div class="dialog-actions routine-actions">${button('Iniciar sesión de rutina', 'routine-start', { symbol: 'dumbbell', attrs })}${button('Editar rutina', 'routine-edit', { variant: 'outline', attrs })}
+    <div class="dialog-actions routine-actions">${button('Iniciar sesión de rutina', 'routine-start', { symbol: 'dumbbell', attrs })}${button(routine.data.shared ? 'Editar publicación' : 'Publicar rutina', 'routine-publish', { variant: 'outline', symbol: 'share', attrs })}${routine.data.shared ? `<a class="btn outline" href="#rutina/${safe(routine.data.shared)}">${icon('users')}${tx('Ver publicación')}</a>` : ''}${button('Editar rutina', 'routine-edit', { variant: 'outline', attrs })}
     ${button('Eliminar rutina', 'remove-record', { variant: 'danger', attrs })}</div>`;
 }
 
@@ -453,12 +457,12 @@ export function progressPage(view) {
     <div class="dashboard progress-board">
       <section class="panel"><div class="panel-head"><h2>${safe(t('Peso en el tiempo'))}</h2>${button('Agregar medidas', 'measure', { symbol: 'plus' })}</div>
       ${last ? `<p class="small muted">${safe(t('Peso más reciente'))}</p><p class="progress-value"><b>${formatNumber(last.weight)}</b> kg</p>${weightChart(weights)}` : `<p class="empty">${safe(t('Aún no hay pesos registrados.'))}</p>`}</section>
-      <section class="panel"><div class="panel-head"><h2>${safe(t('Registro de medidas'))}</h2></div>
+      <section class="panel measurement-panel"><div class="panel-head"><h2>${safe(t('Registro de medidas'))}</h2></div>
       ${model.profile.setup?.height ? `<p class="small muted">${safe(t('Altura (cm)'))} · ${formatNumber(model.profile.setup.height)}</p>` : ''}
-      ${model.measurements.length ? `<ul class="measurement-list">${model.measurements.slice().reverse().map(({ id, data }) => `<li class="quick-item"><div class="row">
+      ${model.measurements.length ? `<div class="measurement-scroll" tabindex="0" aria-label="${tx('Registro de medidas')}"><ul class="measurement-list">${model.measurements.slice().reverse().map(({ id, data }) => `<li class="quick-item"><div class="row">
         <strong>${safe(formatDate(data.date, { year: 'numeric', day: 'numeric', month: 'short' }))}</strong>${button('Editar medidas', 'measure', { variant: 'outline', symbol: 'pencil', iconOnly: true, attrs: `data-id="${id}"` })}</div>
         <dl>${Object.entries(MEASUREMENTS).filter(([key]) => data[key] != null).map(([key, [label]]) => `<div><dt>${safe(t(label))}</dt><dd>${formatNumber(data[key])}</dd></div>`).join('')}</dl>
-      </li>`).join('')}</ul>` : `<p class="empty">${safe(t('Todas las medidas son opcionales.'))}</p>`}</section>
+      </li>`).join('')}</ul></div>` : `<p class="empty">${safe(t('Todas las medidas son opcionales.'))}</p>`}</section>
     </div>${calendarPanel(model, today, calendarOffset, calendarDate)}`;
 }
 
@@ -483,7 +487,7 @@ export function todayPage(context) {
       ${button('Registrar corrida', 'run', { variant: 'outline', symbol: 'clock' })}
       ${button('Cardio o deporte', 'cardio', { variant: 'outline', attrs: todayPlan?.cardio ? `data-mode="${todayPlan.cardio.mode}" data-minutes="${todayPlan.cardio.minutes}"` : '' })}</div>
     ${fullBody.length && !session ? `<div class="routine-days" aria-label="${tx('Mis rutinas')}">${fullBody.map(item => routineDayButton(item, item === todayRoutine, !todayRoutine && item.id === next?.routineId)).join('')}</div>` : ''}
-    </section>${quickLog(context)}<section class="panel"><div class="panel-head"><div><h2>${tx('Esta semana')}</h2><p class="small muted">${tx('{done} de {target} días de gimnasio', { done: stats.current.length, target: stats.desired })}</p></div><a class="btn soft" href="#plan">${tx('Ver plan')}${icon('chevron')}</a></div>
+    </section>${streakPanel(context)}${quickLog(context)}<section class="panel"><div class="panel-head"><div><h2>${tx('Esta semana')}</h2><p class="small muted">${tx('{done} de {target} días de gimnasio', { done: stats.current.length, target: stats.desired })}</p></div><a class="btn soft" href="#plan">${tx('Ver plan')}${icon('chevron')}</a></div>
     ${weekStrip(plan, today, '')}<p class="week-note">${stats.habitual === null ? tx('Frecuencia inicial según tus días disponibles.') : tx('Ritmo habitual: {days} por semana', { days: count(stats.habitual, 'día') })}</p>
     ${activity.runs || activity.sports ? `<p class="week-note">${activity.runs ? `${count(activity.runs, 'corrida')}${activity.km ? ` · ${distance(activity.km)} km` : ''}` : ''}${activity.runs && activity.sports ? ' · ' : ''}${activity.sports ? count(activity.sports, 'sesión de otros deportes', 'sesiones de otros deportes') : ''}</p>` : ''}</section>
     ${mapPanel(context)}
@@ -491,6 +495,24 @@ export function todayPage(context) {
     ${recovery.factors.length ? `<p class="small muted">${recovery.factors.map(factor => tx(factor)).join(' · ')}</p>` : ''}</section>
     <section class="panel"><div class="panel-head"><h2>${safe(t('Mis rutinas'))}</h2><div class="actions">${button('Importar rutinas', 'routine-import', { variant: 'subtle' })}${button('Nueva rutina', 'routine-new', { variant: 'subtle', symbol: 'plus' })}</div></div>${routineList(model)}</section></div>`;
 }
+
+// Streak: big day count, seven dots for this week and how many rest days remain.
+function streakPanel(context) {
+  const { streak } = context;
+  const dots = `<ol class="streak-week" aria-label="${tx('Semana actual')}">${streak.week.map(day => `<li class="streak-dot ${day.state}" title="${safe(formatDate(day.date))} · ${tx({ active: 'Activo', rest: 'Descanso', missed: 'Sin actividad', paused: 'En pausa', today: 'Hoy', future: 'Próximo', idle: 'Sin actividad' }[day.state])}"><span>${safe(formatDate(day.date, { weekday: 'narrow' }))}</span><i aria-hidden="true">${day.state === 'active' ? icon('check') : ''}</i></li>`).join('')}</ol>`;
+  if (!streak.goal) {
+    return `<section class="panel streak-panel"><div class="panel-head"><div><h2>${icon('flame')}${tx('Tu racha')}</h2><p class="small muted">${tx('¿Cuántos días por semana te comprometes a moverte? Los demás son días de descanso y no rompen tu racha.')}</p></div></div>
+      <div class="streak-goals" role="group" aria-label="${tx('Compromiso semanal')}">${[3, 4, 5, 6, 7].map(goal => `<button type="button" class="btn outline" data-action="streak-goal" data-goal="${goal}">${tx('{n} días', { n: goal })}</button>`).join('')}</div>
+      <p class="small muted">${tx('Cuenta el gimnasio, una corrida o cualquier deporte o caminata de 10 minutos o más.')}</p></section>`;
+  }
+  const note = streak.paused ? tx('Racha en pausa. Tus días no cuentan ni la rompen.')
+    : tx('Esta semana: {done} de {goal} días activos · {rest}', { done: streak.activeThisWeek, goal: streak.goal, rest: count(streak.restLeft, 'descanso disponible', 'descansos disponibles') });
+  return `<section class="panel streak-panel${streak.days ? ' on' : ''}"><div class="panel-head"><div class="streak-count">${icon('flame')}<div><strong>${formatNumber(streak.days)}</strong><span>${tx(streak.days === 1 ? 'día de racha' : 'días de racha')}</span></div></div>
+    ${button('Ajustar racha', 'streak-edit', { variant: 'outline', symbol: 'tune', iconOnly: true })}</div>
+    ${dots}<p class="small muted">${safe(note)}</p>${streak.weeks ? `<p class="small streak-weeks">${tx(streak.weeks === 1 ? '1 semana cumplida seguida' : '{n} semanas cumplidas seguidas', { n: streak.weeks })}</p>` : ''}</section>`;
+}
+
+export function routineMap(model, items) { return atlas(model, zonesFor(items), 'planned', { scope: 'routine' }); }
 
 // Weekday on top and the routine's short name ("Full body 1") below; today's or the next one is highlighted.
 function routineDayButton(item, isToday, isNext) {
@@ -689,7 +711,7 @@ export function sessionSummary(model, session) {
     <dl class="summary-grid">${items.map(([label, value]) => `<div><dt>${tx(label)}</dt><dd>${safe(value)}</dd></div>`).join('')}</dl>
     ${percent !== null ? `<div class="summary-bar" aria-hidden="true"><span style="width:${Math.min(100, percent)}%"></span></div>` : ''}
     ${worked.length ? `<p class="small muted">${tx('Músculos trabajados')}: ${safe(new Intl.ListFormat(currentLocale(), { type: 'conjunction' }).format(worked.map(id => muscleName(id))))}</p>` : ''}
-    <div class="dialog-actions">${button('Ver historial', 'dialog-close')}</div>`;
+    <div class="dialog-actions">${button('Publicar en Comunidad', 'post-publish', { variant: 'outline', symbol: 'share', attrs: `data-id="${session.id}"` })}${button('Ver historial', 'dialog-close')}</div>`;
 }
 
 function sessionHistoryActions(record) {
@@ -699,6 +721,7 @@ function sessionHistoryActions(record) {
   return `<div class="actions section-actions">
     ${data.kind === 'gym' && data.entries.length ? `${button('Repetir sesión', 'repeat-session', { variant: 'soft', attrs })}${button('Guardar como rutina', 'routine-save', { variant: 'outline', attrs })}
       ${button('Preparar para Strava', 'strava-draft', { variant: 'outline', attrs })}` : ''}
+    ${button('Publicar en Comunidad', 'post-publish', { variant: 'outline', symbol: 'share', attrs })}
     ${button('Editar actividad', 'activity-edit', { variant: 'outline', attrs })}
     ${button('Eliminar actividad', 'remove-record', { variant: 'danger', attrs })}
   </div>`;
