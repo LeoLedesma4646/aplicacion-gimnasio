@@ -810,6 +810,14 @@ const actions = {
   },
   'activity-edit'({ id }) { editActivity(store.records[id]); },
   'remove-record'({ id }) { confirmRemove(store.records[id]); },
+  'session-cancel'() {
+    const { session, model } = context();
+    if (!session) return;
+    const done = sessionSets(model, session.id).filter(set => !set.data.warmup).length;
+    openDialog('Cancelar sesión', `<p><strong>${safe(routineLabel(session.data.title))}</strong></p>
+      <p class="muted">${done ? tx('La sesión irá a Eliminados con sus series registradas ({n}) y no contará en tu progreso. Puedes restaurarla desde Historial → Eliminados.', { n: done }) : tx('La sesión no tiene series registradas. Irá a Eliminados y no contará en tu progreso.')}</p>
+      <div class="dialog-actions">${button('Seguir entrenando', 'dialog-close', { variant: 'outline' })}<button class="btn danger" type="submit">${icon('close')}${tx('Sí, cancelar sesión')}</button></div>`, 'cancel-session');
+  },
   trash: showTrash,
   'restore-record'({ id }) {
     const record = store.records[id];
@@ -1098,6 +1106,14 @@ function submitDialog(form, values, view) {
       energy: Number(values.get('energy')), soreness: Number(values.get('soreness')),
     } }]);
   }
+  if (formType === 'cancel-session' && session) {
+    // A cancelled session is closed and sent to Eliminados, so it can still be restored with its sets.
+    saveSession(session, { endedAt: Date.now(), minutes: null, effort: null, deleted: true });
+    clearTimer(session.id);
+    expandedEntry = '';
+    drafts.clear();
+    go('hoy');
+  }
   if (formType === 'finish' && session) {
     saveSession(session, { endedAt: Date.now(), minutes: Number(values.get('minutes')), effort: Number(values.get('effort')) || null });
     clearTimer(session.id);
@@ -1216,7 +1232,7 @@ document.addEventListener('submit', event => {
     buzz([60, 60, 60]);
     if (finished) return openDialog('Sesión terminada', sessionSummary(readModel(store.records), finished));
   }
-  notice(['cardio', 'run'].includes(form.dataset.form) ? 'Actividad registrada.' : 'Cambios guardados.');
+  notice(['cardio', 'run'].includes(form.dataset.form) ? 'Actividad registrada.' : form.dataset.form === 'cancel-session' ? 'Sesión cancelada.' : 'Cambios guardados.');
 });
 
 document.addEventListener('change', event => {

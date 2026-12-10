@@ -477,7 +477,7 @@ export function todayPage(context) {
   return `<div class="heading"><div><h1>${safe(t('Hoy'))}</h1><p>${safe(formatDate(today))}</p></div><a class="chip" href="#plan">${icon('bolt')}${safe(t(goal.label))}</a></div>
     <div class="dashboard today-grid"><section class="panel hero" aria-label="${tx('Entrenamiento de hoy')}">
     <div class="hero-content">${session ? `<div class="hero-date">${icon('clock')}${tx('Sesión en curso')} · <span data-timer>${clock(activeMs(session))}</span>${pauseState(session.id).pausedAt ? ` · ${tx('En pausa')}` : ''}</div>` : ''}<h2>${session ? titleOfSession(session.data) : todayRoutine ? safe(routineLabel(title)) : todayPlan ? titleOfPlan(todayPlan) : tx(title)}</h2><p>${safe(subtitle)}</p></div>
-    <div class="hero-actions">${session ? `<a class="btn light" href="#sesion">${icon('dumbbell')}${safe(t('Continuar sesión'))}</a>`
+    <div class="hero-actions">${session ? `<a class="btn light" href="#sesion">${icon('dumbbell')}${safe(t('Continuar sesión'))}</a>${button('Cancelar sesión', 'session-cancel', { variant: 'outline' })}`
       : button(todayPlan ? 'Empezar sesión' : 'Sesión libre', todayPlan ? 'plan-start' : 'free-start', { variant: 'light', symbol: todayPlan ? 'dumbbell' : 'plus', attrs: `data-date="${today}"` })}
       ${(todayPlan || todayRoutine) && !session ? button('Sesión libre', 'free-start', { variant: 'subtle' }) : ''}
       ${button('Registrar corrida', 'run', { variant: 'outline', symbol: 'clock' })}
@@ -656,7 +656,7 @@ export function sessionPage(context) {
     ${sessionBar(model, session, sets)}
     ${entries.length ? entries.map((entry, index) => exerciseCard(context, entry, index, sets.filter(set => set.data.entryId === entry.id))).join('')
       : `<div class="session-banner">${tx('Agrega un ejercicio para registrar tu primera serie.')}</div>`}
-    <div class="session-footer">${button('Agregar ejercicio', 'exercise-add', { symbol: 'plus', disabled: entries.length >= 30 })}${button('Guardar como rutina', 'routine-save', { variant: 'outline', disabled: !entries.length, attrs: `data-id="${session.id}"` })}</div>
+    <div class="session-footer">${button('Agregar ejercicio', 'exercise-add', { symbol: 'plus', disabled: entries.length >= 30 })}${button('Guardar como rutina', 'routine-save', { variant: 'outline', disabled: !entries.length, attrs: `data-id="${session.id}"` })}${button('Cancelar sesión', 'session-cancel', { variant: 'danger', symbol: 'close' })}</div>
     </div>`;
 }
 
