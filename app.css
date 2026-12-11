@@ -493,6 +493,33 @@ legend { padding: 0 4px; color: var(--muted); font-size: .84rem; font-weight: 65
 .choices.stacked small { color: var(--muted); font-weight: 500; }
 .shared-actions { flex-wrap: wrap; }
 
+/* Goal panel in Mi progreso. */
+.goal-panel { margin-bottom: 17px; }
+.goal-panel .panel-head p { margin: 0 0 2px; }
+.goal-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.goal-kpi { display: grid; gap: 4px; padding: 12px; border-radius: 12px; background: var(--quiet); }
+.goal-kpi span { color: var(--muted); font-size: .8rem; line-height: 1.25; }
+.goal-kpi strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.goal-kpi strong small { font-size: .85rem; color: var(--muted); font-weight: 500; }
+.goal-kpi.reached { background: var(--ice); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.goal-kpi.reached strong { color: var(--deep); }
+.goal-tip { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 4px; padding: 10px 12px; border-radius: 10px; background: #fff8ec; color: #6d4c1b; font-size: .88rem; line-height: 1.4; }
+.goal-tip .icon { flex: 0 0 auto; width: 18px; height: 18px; color: #c2410c; }
+@media (max-width: 460px) { .goal-kpi strong { font-size: 1.2rem; } .goal-kpi { padding: 10px 8px; } }
+
+/* Estimated BMI gauge next to the latest weight. */
+.weight-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bmi-gauge { margin: 0; display: grid; justify-items: center; width: 190px; }
+.bmi-gauge svg { width: 100%; height: auto; overflow: visible; }
+.bmi-arc { fill: none; stroke-width: 16; stroke-linecap: butt; opacity: .3; }
+.bmi-arc.active { opacity: 1; }
+.bmi-marker { stroke: #fff; stroke-width: 4; filter: drop-shadow(0 1px 2px #0004); }
+.bmi-value { text-anchor: middle; font-size: 34px; font-weight: 600; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.bmi-gauge figcaption { display: grid; justify-items: center; gap: 1px; margin-top: -6px; text-align: center; }
+.bmi-gauge figcaption span { color: var(--muted); font-size: .8rem; }
+.bmi-gauge figcaption small { color: var(--muted); font-size: .72rem; max-width: 180px; }
+.bmi-empty { display: grid; gap: 6px; justify-items: start; max-width: 200px; }
+
 /* Sign in: Google first, then email. */
 .google-btn { width: 100%; min-height: 50px; font-weight: 600; }
 .google-btn .icon { width: 20px; height: 20px; }

@@ -1,7 +1,7 @@
-const CACHE = 'serie-app-v46';
+const CACHE = 'serie-app-v47';
 const base = self.registration.scope;
 const files = [
-  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs', 'exercise-guides.mjs', 'routine-names.mjs', 'session-timer.mjs', 'streak.mjs', 'community-views.mjs',
+  'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs', 'exercise-guides.mjs', 'routine-names.mjs', 'session-timer.mjs', 'streak.mjs', 'community-views.mjs', 'goal-insights.mjs',
   'i18n.mjs', 'ui-copy.mjs', 'ui-locales.mjs', 'account-copy.mjs', 'usage.mjs', 'usage-data.mjs', 'manifest.webmanifest', 'assets/serie-logo-negro.svg', 'assets/serie-favicon.svg', 'assets/serie-icono-180.png', 'assets/serie-icono-192.png', 'assets/serie-icono-512.png', 'assets/serie-icono-maskable-512.png', 'assets/anatomy-front.mjs', 'assets/anatomy-back.mjs',
   'assets/anatomy-female-front.mjs', 'assets/anatomy-female-back.mjs',
   'assets/body-front.webp', 'assets/body-back.webp', 'assets/body-female-front.webp', 'assets/body-female-back.webp',

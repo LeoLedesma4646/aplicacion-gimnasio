@@ -4,6 +4,7 @@ import { currentLocale, t } from './i18n.mjs';
 import { exerciseGuide } from './exercise-guides.mjs';
 import { routineLabel } from './routine-names.mjs';
 import { activeMs, clock, idleMinutes, pauseState, restLeft } from './session-timer.mjs';
+import { BMI_BANDS, bmi, goalInsights } from './goal-insights.mjs';
 import {
   DAY_NAMES, FULL_BODY_DAYS, activityCalendar, addDays, athleticLabel, cardioLabel, dayIndex, displayWeight, exerciseHistory, formatDate, fullBodyRoutines,
   exertionLoad, exerciseTrends, monday, muscleWork, planSettings, progressPeriods, progression, quickExercises, sessionCompletion, sessionSets, settings,
@@ -394,6 +395,45 @@ function calendarPanel(model, today, calendarOffset, calendarDate) {
   </section>`;
 }
 
+// "Your goal": three measures that matter for the chosen goal and one practical tip.
+function goalPanel(model, today) {
+  const { goal, items, tip } = goalInsights(model, today);
+  return `<section class="panel goal-panel"><div class="panel-head"><div><p class="small muted">${tx('Tu objetivo')}</p><h2>${tx(GOALS[goal]?.label ?? 'Ganar músculo')}</h2></div>
+    ${button('Cambiar objetivo', 'preferences', { variant: 'outline', symbol: 'tune' })}</div>
+    <div class="goal-kpis">${items.map(item => {
+      const missing = item.value == null;
+      const value = missing ? '—' : `${typeof item.value === 'number' ? formatNumber(item.value) : item.value}${item.unit ? ` ${item.unit}` : ''}`;
+      const reached = item.target && typeof item.value === 'number' && item.value >= item.target;
+      return `<div class="goal-kpi${reached ? ' reached' : ''}"><span>${tx(item.label)}</span><strong>${safe(value)}${item.target ? `<small> / ${formatNumber(item.target)}</small>` : ''}</strong>${missing && item.empty ? `<small class="muted">${tx(item.empty)}</small>` : ''}</div>`;
+    }).join('')}</div>
+    <p class="goal-tip">${icon('bolt')}${tx(tip)}</p><p class="small muted">${tx('Esta semana')}</p></section>`;
+}
+
+// Estimated BMI as a traffic-light gauge from 15 to 40, with the value in the centre.
+function bmiGauge(height, weight) {
+  const result = bmi(height, weight);
+  if (!result) return `<div class="bmi-empty"><p class="small muted">${tx('Agrega tu altura para ver tu IMC estimado.')}</p>${button('Agregar altura', 'profile', { variant: 'outline' })}</div>`;
+  const [low, high, cx, cy, r] = [15, 40, 100, 100, 78];
+  const point = value => {
+    const angle = Math.PI * (1 - (Math.min(high, Math.max(low, value)) - low) / (high - low));
+    return [cx + r * Math.cos(angle), cy - r * Math.sin(angle)];
+  };
+  let from = low;
+  const arcs = BMI_BANDS.map(band => {
+    const to = Math.min(high, band.max);
+    const [x1, y1] = point(from);
+    const [x2, y2] = point(to);
+    from = to;
+    return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" stroke="${band.color}" class="bmi-arc${band === result.band ? ' active' : ''}"/>`;
+  }).join('');
+  const [nx, ny] = point(result.value);
+  return `<figure class="bmi-gauge" aria-label="${tx('IMC estimado: {value}, {label}', { value: formatNumber(result.value), label: t(result.band.label) })}">
+    <svg viewBox="0 0 200 112" aria-hidden="true">${arcs}<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="10" fill="${result.band.color}" class="bmi-marker"/>
+      <text x="${cx}" y="${cy - 8}" class="bmi-value">${formatNumber(result.value)}</text></svg>
+    <figcaption><strong style="color:${result.band.color}">${tx(result.band.label)}</strong><span>${tx('IMC estimado')}</span>
+      <small>${tx('Orientativo: no distingue músculo de grasa.')}</small></figcaption></figure>`;
+}
+
 export function progressPage(view) {
   const { model, today, stats, progressPeriod, progressExercise, routineWeek, calendarOffset = 0, calendarDate = '' } = view;
   const periods = progressPeriods(model, stats, today);
@@ -440,6 +480,7 @@ export function progressPage(view) {
       </div>
       <ul>${routines.map(item => `<li><div class="row"><strong>${safe(routineLabel(item.title))}</strong><b>${formatNumber(item.percent)}%</b></div>
         ${trainingProgress(routineLabel(item.title), item.done, item.total)}<span class="small muted">${tx('{done} de {total} series', { done: formatNumber(item.done), total: formatNumber(item.total) })}</span></li>`).join('')}</ul></section>` : ''}
+    ${goalPanel(model, today)}
     <section class="panel progress-run"><div class="panel-head"><div><h2>${tx('Carrera')}</h2><p class="small muted">${formatNumber(periods.week.km)} km · ${tx('Esta semana')}</p></div>
       ${button('Registrar corrida', 'run', { symbol: 'plus' })}</div>
       <div class="actions">${button('Editar meta de corridas', 'run-goal', { variant: 'outline', symbol: 'tune' })}${button('Sincronizar con Garmin', 'garmin', { variant: 'outline', symbol: 'sync' })}</div></section>
@@ -452,7 +493,7 @@ export function progressPage(view) {
         : `<p class="empty">${tx('Registra una serie de trabajo para ver tu progreso en este ejercicio.')}</p>`}</section>
     <div class="dashboard progress-board">
       <section class="panel"><div class="panel-head"><h2>${safe(t('Peso en el tiempo'))}</h2>${button('Agregar medidas', 'measure', { symbol: 'plus' })}</div>
-      ${last ? `<p class="small muted">${safe(t('Peso más reciente'))}</p><p class="progress-value"><b>${formatNumber(last.weight)}</b> kg</p>${weightChart(weights)}` : `<p class="empty">${safe(t('Aún no hay pesos registrados.'))}</p>`}</section>
+      ${last ? `<div class="weight-summary"><div><p class="small muted">${safe(t('Peso más reciente'))}</p><p class="progress-value"><b>${formatNumber(last.weight)}</b> kg</p></div>${bmiGauge(model.profile.setup?.height, last.weight)}</div>${weightChart(weights)}` : `<p class="empty">${safe(t('Aún no hay pesos registrados.'))}</p>`}</section>
       <section class="panel measurement-panel"><div class="panel-head"><h2>${safe(t('Registro de medidas'))}</h2></div>
       ${model.profile.setup?.height ? `<p class="small muted">${safe(t('Altura (cm)'))} · ${formatNumber(model.profile.setup.height)}</p>` : ''}
       ${model.measurements.length ? `<div class="measurement-scroll" tabindex="0" aria-label="${tx('Registro de medidas')}"><ul class="measurement-list">${model.measurements.slice().reverse().map(({ id, data }) => `<li class="quick-item"><div class="row">
