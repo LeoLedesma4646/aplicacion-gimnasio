@@ -121,10 +121,9 @@ async function syncFriends() {
   } catch { /* retried next time */ }
 }
 
+// Short and personal: the messaging app already shows who sends it, so no name is needed.
 function inviteMessage() {
-  const name = community.profile?.name || user?.displayName?.split(' ')[0] || '';
-  return name ? t('¡Hola! Soy {name} y entreno con Serie. Únete con mi enlace y seremos amigos en la app: veremos nuestras rutinas y entrenamientos y nos daremos fuerza. 💪', { name })
-    : t('¡Hola! Entreno con Serie. Únete con mi enlace y seremos amigos en la app: veremos nuestras rutinas y entrenamientos y nos daremos fuerza. 💪');
+  return t('¡Hola! 👋 Estoy entrenando con Serie: anoto mis series en segundos, veo mi progreso y cuido mi racha. Únete con mi enlace y seremos amigos en la app para motivarnos y darnos fuerza 💪');
 }
 
 async function inviteDialog() {
