@@ -490,6 +490,11 @@ legend { padding: 0 4px; color: var(--muted); font-size: .84rem; font-weight: 65
 .choices.stacked small { color: var(--muted); font-weight: 500; }
 .shared-actions { flex-wrap: wrap; }
 
+/* Invitations. */
+.invite-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; border-color: var(--accent-line); background: var(--ice); }
+.invite-banner p { margin: 3px 0 0; }
+.invite-count { font-weight: 600; color: var(--deep); }
+
 /* Welcome flow for new accounts: one question per screen, full screen on phones. */
 dialog.onboarding-dialog { width: min(560px, 100vw); }
 .onboarding-dialog .dialog-head h2 { font-size: 1rem; color: var(--muted); }

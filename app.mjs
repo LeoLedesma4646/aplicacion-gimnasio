@@ -62,6 +62,69 @@ function context() {
   return { model, today, session, user, community, sharedView, streak: streakState(model, today), ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, quickAll, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
 }
 
+// ---- Invitations: ?ref=<uid> is kept until the invited person signs in, then they follow the inviter.
+const INVITE_KEY = 'serie-invite';
+let invite = null;
+
+function readInviteLink() {
+  const params = new URLSearchParams(location.search);
+  const ref = params.get('ref');
+  if (ref && /^[A-Za-z0-9]{10,64}$/.test(ref)) {
+    try { localStorage.setItem(INVITE_KEY, ref); } catch { /* storage unavailable */ }
+    params.delete('ref');
+    history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
+  }
+  try { return localStorage.getItem(INVITE_KEY); } catch { return null; }
+}
+
+const pendingInvite = readInviteLink();
+
+async function loadInvite() {
+  if (!pendingInvite || !firebase || invite) return;
+  invite = await firebase.inviterProfile(pendingInvite);
+  render();
+}
+
+function inviteBanner() {
+  if (!invite || user || !['hoy', 'comunidad'].includes(route())) return '';
+  const who = invite.name || t('Alguien');
+  const detail = invite.name ? tx('Entra con Google para empezar y seguir a {name} en la Comunidad.', { name: who }) : tx('Entra con Google para empezar. Seguirás automáticamente a quien te invitó.');
+  return `<section class="panel invite-banner"><div><strong>${tx('{name} te invitó a Serie', { name: who })}</strong>
+    <p class="small muted">${detail}</p></div>${button('Entrar con Google', 'google')}</section>`;
+}
+
+let inviteHandled = false;
+async function processInvite() {
+  if (inviteHandled || !pendingInvite || !user || !firebase || store.status().tone !== 'ok') return;
+  inviteHandled = true;
+  try {
+    const isNew = !store.records.profile?.data.setup?.done;
+    await firebase.acceptInvite(pendingInvite, isNew);
+    try { localStorage.removeItem(INVITE_KEY); } catch { /* storage unavailable */ }
+    if (pendingInvite !== user.uid) {
+      const name = invite?.name || (await firebase.inviterProfile(pendingInvite)).name;
+      community.following.add(pendingInvite);
+      notice(name ? t('Ahora sigues a {name}.', { name }) : 'Ahora sigues a esta persona.');
+    }
+  } catch { inviteHandled = false; }
+}
+
+async function inviteDialog() {
+  if (!user || !firebase) return notice('Entra con Google para usar la Comunidad.');
+  const url = `${location.origin}${location.pathname}?ref=${user.uid}#hoy`;
+  if (community.profile === undefined) community.profile = await firebase.getProfile().catch(() => null);
+  openDialog('Invitar amigos', `<p>${tx('Comparte tu enlace. Quienes se unan a Serie con él te seguirán automáticamente.')}</p>
+    <label class="field">${tx('Tu enlace de invitación')}<input id="share-url" readonly value="${safe(url)}"></label>
+    <p class="invite-count" aria-live="polite">${tx('Cargando…')}</p>
+    ${community.profile ? '' : `<p class="small muted">${tx('Crea tu perfil público para que quienes invites te encuentren con tu nombre.')}</p>`}
+    <div class="dialog-actions">${community.profile ? '' : button('Crear perfil', 'profile-public', { variant: 'outline', symbol: 'user' })}${button('Copiar enlace', 'invite-copy', { variant: 'outline' })}${navigator.share ? button('Compartir', 'invite-share', { symbol: 'share' }) : ''}</div>`);
+  try {
+    const total = await firebase.referralCount();
+    const area = dialog.querySelector('.invite-count');
+    if (area) area.textContent = total ? t(total === 1 ? '1 persona se unió con tu invitación.' : '{n} personas se unieron con tu invitación.', { n: total }) : t('Todavía nadie se unió con tu enlace. ¡Compártelo!');
+  } catch { dialog.querySelector('.invite-count')?.remove(); }
+}
+
 function renderChrome() {
   const layout = chrome(route(), user, store.status(), authPhase);
   document.title = `Serie · ${t('Tu entrenamiento')}`;
@@ -85,7 +148,7 @@ function render() {
     view.expandedEntry = expandedEntry;
   }
   renderChrome();
-  main.innerHTML = pages[route()](view);
+  main.innerHTML = inviteBanner() + pages[route()](view);
   timerSession = view.session;
   void keepAwake(Boolean(view.session) && route() === 'sesion');
 }
@@ -297,7 +360,7 @@ function tickTimer() {
 function storeChanged(changed) {
   if (changed && !document.activeElement?.closest('.set-form input, .set-form select')) render();
   else renderChrome();
-  if (user && store.status().tone === 'ok') introduceIfNeeded();
+  if (user && store.status().tone === 'ok') { introduceIfNeeded(); void processInvite(); }
 }
 
 function go(page) {
@@ -354,7 +417,7 @@ function accountDialog() {
   const data = readLocal().records;
   const pending = Object.values(data).some(record => !record.data.deleted && !store.records[record.id]);
   openDialog('Mi cuenta', `<div class="stack"><p><strong>${safe(user.displayName || t('Cuenta de Google'))}</strong></p><p class="small muted">${safe(user.email)}</p><p class="small muted">${tx(store.status().label)}</p></div>
-    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Métricas de uso', 'usage-settings', { variant: 'outline' })}${accountFeatures?.admin ? button('Panel de uso', 'usage-dashboard', { variant: 'soft', symbol: 'trend' }) : ''}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
+    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Invitar amigos', 'invite', { symbol: 'share' })}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Métricas de uso', 'usage-settings', { variant: 'outline' })}${accountFeatures?.admin ? button('Panel de uso', 'usage-dashboard', { variant: 'soft', symbol: 'trend' }) : ''}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
 }
 
 async function readAccountFeatures(consent) {
@@ -957,6 +1020,15 @@ const actions = {
   },
   sync() { store.retry(); if (!user) accountDialog(); else notice(store.status().label); },
   'dialog-close'() { dialog.close(); },
+  invite() { void inviteDialog(); },
+  async 'invite-copy'() {
+    const input = dialog.querySelector('#share-url');
+    try { await navigator.clipboard.writeText(input.value); notice('Enlace copiado.'); } catch { input?.select(); notice('Copia el enlace seleccionado.'); }
+  },
+  async 'invite-share'() {
+    const url = dialog.querySelector('#share-url')?.value;
+    try { await navigator.share({ title: 'Serie', text: t('Entrena conmigo en Serie. Únete con mi enlace y sígueme:'), url }); } catch { /* cancelled */ }
+  },
   'streak-goal'({ goal }) {
     if (!STREAK_GOALS.includes(Number(goal))) return;
     saveStreak({ goal: Number(goal) });
@@ -1684,6 +1756,7 @@ setInterval(() => void flushUsage(), 60000);
 async function initializeAuth() {
   try {
     firebase = await import('./firebase.mjs');
+    void loadInvite().catch(() => {});
     firebase.observeUser(current => {
       authPhase = 'ready';
       if (current?.uid === user?.uid) { renderChrome(); introduceIfNeeded(); return; }

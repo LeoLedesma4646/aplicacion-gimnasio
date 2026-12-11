@@ -296,7 +296,29 @@ export async function giveFuerza(postId) {
   });
 }
 
-export { documentId };
+// ---- Invitations: a personal link (?ref=<uid>). Whoever joins with it follows the inviter,
+// and new accounts are counted once per person for the inviter.
+export async function inviterProfile(uid) {
+  const item = await getDocFromServer(doc(db, 'profiles', uid)).catch(() => null);
+  return item?.exists() ? { uid, name: item.data().name } : { uid, name: '' };
+}
+
+export async function acceptInvite(inviter, isNew) {
+  const uid = me();
+  if (inviter === uid) return;
+  await setFollow(inviter, true);
+  if (!isNew) return;
+  const ref = doc(db, 'referrals', `${inviter}_${uid}`);
+  await runTransaction(db, async transaction => {
+    if ((await transaction.get(ref)).exists()) return;
+    transaction.set(ref, { inviter, invitee: uid, at: serverTimestamp() });
+  });
+}
+
+export async function referralCount() {
+  const result = await getCountFromServer(query(collection(db, 'referrals'), where('inviter', '==', me())));
+  return result.data().count;
+}
 
 export function recordsFor(uid) {
   const records = collection(db, 'users', uid, 'training');

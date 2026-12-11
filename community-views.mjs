@@ -58,7 +58,7 @@ function personRow(person, community, uid) {
 }
 
 export function communityPage({ user, community }) {
-  const head = `<div class="heading"><div><h1>${tx('Comunidad')}</h1><p>${tx('Rutinas de otras personas, entrenamientos de quienes sigues y tu perfil.')}</p></div></div>`;
+  const head = `<div class="heading"><div><h1>${tx('Comunidad')}</h1><p>${tx('Rutinas de otras personas, entrenamientos de quienes sigues y tu perfil.')}</p></div>${user ? button('Invitar amigos', 'invite', { symbol: 'share' }) : ''}</div>`;
   if (!user) return `${head}${signInPanel('Entra con Google para ver rutinas de la comunidad, seguir personas y dar fuerza.')}`;
   const tabs = [['rutinas', 'Rutinas'], ['siguiendo', 'Siguiendo'], ['personas', 'Personas']];
   const profileBanner = community.profile === null ? `<section class="panel community-banner"><div><h2>${tx('Crea tu perfil público')}</h2><p class="small muted">${tx('Lo necesitas para publicar rutinas y entrenamientos, y para que otros te sigan. Tus datos de entrenamiento siguen siendo privados.')}</p></div>${button('Crear perfil', 'profile-public', { symbol: 'user' })}</section>` : '';
