@@ -494,6 +494,7 @@ legend { padding: 0 4px; color: var(--muted); font-size: .84rem; font-weight: 65
 .invite-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; border-color: var(--accent-line); background: var(--ice); }
 .invite-banner p { margin: 3px 0 0; }
 .invite-count { font-weight: 600; color: var(--deep); }
+.invite-styles { margin: 4px 0 -4px; }
 
 /* Welcome flow for new accounts: one question per screen, full screen on phones. */
 dialog.onboarding-dialog { width: min(560px, 100vw); }

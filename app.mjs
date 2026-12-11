@@ -121,16 +121,22 @@ async function syncFriends() {
   } catch { /* retried next time */ }
 }
 
-// Short and personal: the messaging app already shows who sends it, so no name is needed.
-function inviteMessage() {
-  return t('¡Hola! 👋 Estoy entrenando con Serie: anoto mis series en segundos, veo mi progreso y cuido mi racha. Únete con mi enlace y seremos amigos en la app para motivarnos y darnos fuerza 💪');
-}
+// Referral copy that works: open with what the friend gets, say it's free, keep it short and end
+// with one clear action right before the link. Three tones to choose from (and edit).
+const INVITE_STYLES = {
+  amigo: ['Amigable', '¿Entrenamos juntos? 💪 Uso Serie, una app gratis para anotar el gym y las corridas en segundos y ver cómo progresas. Únete con mi enlace y quedamos como amigos para motivarnos:'],
+  reto: ['Reto', 'Te reto a ser constante conmigo esta semana 🔥 Uso Serie, que es gratis, para anotar mis entrenamientos y cuidar mi racha. Únete con mi enlace y veamos quién falla menos:'],
+  corto: ['Corto', 'Únete a Serie conmigo 💪 Es gratis y así vemos nuestros entrenamientos y nos damos fuerza:'],
+};
+
+function inviteMessage(style = 'amigo') { return t(INVITE_STYLES[style]?.[1] ?? INVITE_STYLES.amigo[1]); }
 
 async function inviteDialog() {
   if (!user || !firebase) return notice('Entra con Google para usar la Comunidad.');
   const url = `${location.origin}${location.pathname}?ref=${user.uid}#hoy`;
   if (community.profile === undefined) community.profile = await firebase.getProfile().catch(() => null);
   openDialog('Invitar amigos', `<p>${tx('Invita a tus amigos a Serie. Quien se una con tu enlace y tú quedarán como amigos: se seguirán mutuamente y verán sus entrenamientos.')}</p>
+    <div class="chip-filters invite-styles" role="group" aria-label="${tx('Estilo del mensaje')}">${Object.entries(INVITE_STYLES).map(([id, [label]], index) => `<button type="button" class="filter-chip" data-action="invite-style" data-style="${id}" aria-pressed="${index === 0}">${tx(label)}</button>`).join('')}</div>
     <label class="field">${tx('Mensaje de invitación')}<textarea id="invite-text" rows="4" maxlength="400">${safe(inviteMessage())}</textarea></label>
     <label class="field">${tx('Tu enlace de invitación')}<input id="share-url" readonly value="${safe(url)}"></label>
     <p class="invite-count" aria-live="polite">${tx('Cargando…')}</p>
@@ -1041,6 +1047,12 @@ const actions = {
   sync() { store.retry(); if (!user) accountDialog(); else notice(store.status().label); },
   'dialog-close'() { dialog.close(); },
   invite() { void inviteDialog(); },
+  'invite-style'({ style }, control) {
+    const area = dialog.querySelector('#invite-text');
+    if (!area || !INVITE_STYLES[style]) return;
+    area.value = inviteMessage(style);
+    for (const chip of dialog.querySelectorAll('[data-action="invite-style"]')) chip.setAttribute('aria-pressed', String(chip === control));
+  },
   async 'invite-copy'() {
     const text = dialog.querySelector('#invite-text')?.value.trim() ?? '';
     const url = dialog.querySelector('#share-url')?.value ?? '';
