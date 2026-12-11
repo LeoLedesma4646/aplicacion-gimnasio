@@ -591,6 +591,8 @@ const rows = {
   'Solicitud rechazada.': ['Request declined.', '已拒绝请求。', 'अनुरोध अस्वीकार किया गया।', 'رُفض الطلب.', 'Demande refusée.', 'অনুরোধ প্রত্যাখ্যাত।', 'Solicitação recusada.', 'Permintaan ditolak.', 'درخواست مسترد کر دی گئی۔'],
   'Nombre de la persona': ['Person’s name', '对方的名字', 'व्यक्ति का नाम', 'اسم الشخص', 'Nom de la personne', 'ব্যক্তির নাম', 'Nome da pessoa', 'Nama orang', 'شخص کا نام'],
   'Personas en Serie': ['People on Serie', 'Serie 上的人', 'Serie पर लोग', 'أشخاص على Serie', 'Personnes sur Serie', 'Serie-এ মানুষ', 'Pessoas no Serie', 'Orang di Serie', 'Serie پر لوگ'],
+  'Enter para enviar · Shift+Enter para otra línea': ['Enter to send · Shift+Enter for a new line', 'Enter 发送 · Shift+Enter 换行', 'भेजने के लिए Enter · नई पंक्ति के लिए Shift+Enter', 'Enter للإرسال · Shift+Enter لسطر جديد', 'Entrée pour envoyer · Maj+Entrée pour aller à la ligne', 'পাঠাতে Enter · নতুন লাইনে Shift+Enter', 'Enter para enviar · Shift+Enter para nova linha', 'Enter untuk kirim · Shift+Enter untuk baris baru', 'بھیجنے کے لیے Enter · نئی لائن کے لیے Shift+Enter'],
+  'Ánimos recibidos: {n}': ['Cheers received: {n}', '收到的加油：{n}', 'मिले हौसले: {n}', 'التشجيعات المستلمة: {n}', 'Encouragements reçus : {n}', 'পাওয়া উৎসাহ: {n}', 'Ânimos recebidos: {n}', 'Semangat diterima: {n}', 'ملنے والی حوصلہ افزائی: {n}'],
 };
 
 const codes = Object.keys(LANGUAGES);

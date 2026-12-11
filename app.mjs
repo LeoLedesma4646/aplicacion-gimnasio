@@ -2006,6 +2006,13 @@ document.addEventListener('click', event => {
   if (action) void action(control.dataset, control);
 });
 
+// In a comment box, Enter sends and Shift+Enter adds a line (not while an IME is composing).
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !event.target.matches?.('form[data-form="comment"] textarea')) return;
+  event.preventDefault();
+  if (event.target.value.trim()) event.target.form.requestSubmit();
+});
+
 document.addEventListener('keydown', event => {
   const item = event.target.closest('g[data-action="muscle"]');
   if (!item || event.key !== 'Enter' && event.key !== ' ') return;

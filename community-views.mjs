@@ -44,8 +44,9 @@ const postDate = post => formatDate(post.date, { weekday: 'short', day: 'numeric
 // The reaction is called "¡Vamos!"; its data keeps the original "fuerza" name.
 function cheerButton(post, community, uid) {
   const given = community.given.has(post.id);
-  const own = post.owner === uid;
-  return `<button type="button" class="btn ${given ? 'soft' : 'outline'} fuerza" data-action="fuerza" data-id="${safe(post.id)}"${given || own ? ' disabled' : ''} aria-pressed="${given}" title="${tx('Anima a {name}', { name: post.ownerName })}">${icon('flame')}${tx('¡Vamos!')}<span class="fuerza-count">${number(post.fuerza ?? 0)}</span></button>`;
+  // On your own post there is nothing to press: show how many cheers it received instead.
+  if (post.owner === uid) return `<span class="cheer-own">${icon('flame')}${tx('Ánimos recibidos: {n}', { n: number(post.fuerza ?? 0) })}</span>`;
+  return `<button type="button" class="btn ${given ? 'soft' : 'outline'} fuerza" data-action="fuerza" data-id="${safe(post.id)}"${given ? ' disabled' : ''} aria-pressed="${given}" title="${tx('Anima a {name}', { name: post.ownerName })}">${icon('flame')}${tx('¡Vamos!')}<span class="fuerza-count">${number(post.fuerza ?? 0)}</span></button>`;
 }
 
 function postCard(post, community, uid) {
@@ -89,7 +90,7 @@ export function postPage({ user, postView, community, model }) {
         ${own ? button('Eliminar', 'post-delete', { variant: 'subtle', attrs: `data-id="${safe(post.id)}"` }) : button('Denunciar', 'report', { variant: 'subtle', attrs: `data-kind="post" data-target="${safe(post.id)}"` })}</div>
       <h2 class="feed-heading">${tx('Comentarios')}</h2>
       ${postView.comments.length ? `<ul class="comment-list">${postView.comments.filter(item => !community.blocked.has(item.author)).map(comment).join('')}</ul>` : `<p class="small muted">${tx('Sé la primera persona en comentar.')}</p>`}
-      ${community.profile ? `<form class="comment-form" data-form="comment" data-post="${safe(post.id)}" novalidate><label class="field"><span class="sr-only">${tx('Escribe un comentario')}</span><textarea name="text" rows="2" maxlength="300" required placeholder="${tx('Escribe un comentario')}"></textarea></label>${button('Comentar', 'comment-submit', { symbol: 'chat' })}</form>`
+      ${community.profile ? `<form class="comment-form" data-form="comment" data-post="${safe(post.id)}" novalidate><label class="field"><span class="sr-only">${tx('Escribe un comentario')}</span><textarea name="text" rows="2" maxlength="300" required enterkeyhint="send" placeholder="${tx('Escribe un comentario')}"></textarea></label><div class="comment-actions"><span class="comment-hint muted">${tx('Enter para enviar · Shift+Enter para otra línea')}</span>${button('Comentar', 'comment-submit', { symbol: 'chat' })}</div></form>`
         : `<p class="small muted">${tx('Crea tu perfil público para comentar.')}</p>${button('Crear perfil', 'profile-public', { variant: 'outline', symbol: 'user' })}`}
     </section>
     ${exercises.length || post.muscles?.length ? `<section class="panel">${postMap(model, exercises, post.muscles ?? [])}</section>` : ''}</div>`;
