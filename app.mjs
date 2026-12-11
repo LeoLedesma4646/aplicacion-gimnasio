@@ -1677,4 +1677,19 @@ async function initializeAuth() {
 
 render();
 void initializeAuth();
-if ('serviceWorker' in navigator) void navigator.serviceWorker.register('./sw.js').catch(() => {});
+// Installed apps (iPhone home screen, Android) stay in memory: look for a new version each time
+// the app comes back to the screen, and reload once when it takes over, unless the user is typing.
+if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  const reloadWhenIdle = () => {
+    if (reloading) return;
+    if (dialog.open || document.activeElement?.matches('input, textarea, select')) { setTimeout(reloadWhenIdle, 5000); return; }
+    reloading = true;
+    location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadWhenIdle(); });
+  void navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(registration => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void registration.update().catch(() => {}); });
+  }).catch(() => {});
+}
