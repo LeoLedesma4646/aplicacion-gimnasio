@@ -124,8 +124,8 @@ async function syncFriends() {
 // Referral copy that works: open with what the friend gets, say it's free, keep it short and end
 // with one clear action right before the link. Three tones to choose from (and edit).
 const INVITE_STYLES = {
-  amigo: ['Amigable', '¿Entrenamos juntos? 💪 Uso Serie, una app gratis para anotar el gym y las corridas en segundos y ver cómo progresas. Únete con mi enlace y quedamos como amigos para motivarnos:'],
-  reto: ['Reto', 'Te reto a ser constante conmigo esta semana 🔥 Uso Serie, que es gratis, para anotar mis entrenamientos y cuidar mi racha. Únete con mi enlace y veamos quién falla menos:'],
+  amigo: ['Amigable', '¿Entrenamos juntos? 💪 Únete a Serie, la app gratis para anotar tu gym y tus corridas en segundos y ver cómo progresas. Entra con mi enlace y quedamos como amigos para motivarnos:'],
+  reto: ['Reto', 'Te reto a ser constante conmigo esta semana 🔥 Usa Serie gratis para anotar tus entrenamientos y cuidar tu racha. Únete con mi enlace y veamos quién falla menos:'],
   corto: ['Corto', 'Únete a Serie conmigo 💪 Es gratis y así vemos nuestros entrenamientos y nos damos fuerza:'],
 };
 
