@@ -5,6 +5,8 @@ import { routineLabel } from './routine-names.mjs';
 
 const nodes = (element, tag) => [...element.getElementsByTagNameNS('*', tag)];
 const first = (element, tag) => nodes(element, tag)[0]?.textContent.trim();
+// Average heart rate from the watch's samples, rounded; null when the file has none.
+const average = values => { const valid = values.filter(value => value >= 30 && value <= 230); return valid.length ? Math.round(valid.reduce((a, b) => a + b, 0) / valid.length) : null; };
 
 function modeFor(value) {
   const sport = (value || '').toLowerCase();
@@ -13,6 +15,11 @@ function modeFor(value) {
   if (/walk|camin/.test(sport)) return 'walk';
   if (/tennis|tenis/.test(sport)) return 'tennis';
   if (/swim|nataci/.test(sport)) return 'swim';
+  if (/hik|sender|trek/.test(sport)) return 'hike';
+  if (/surf/.test(sport)) return 'surf';
+  if (/yoga/.test(sport)) return 'yoga';
+  if (/row|remo/.test(sport)) return 'rowing';
+  if (/ski|esqu/.test(sport)) return 'ski';
   return 'other';
 }
 
@@ -34,7 +41,8 @@ function fromTcx(xml) {
   const laps = nodes(activity, 'Lap');
   const sum = tag => laps.reduce((total, lap) => total + (Number(first(lap, tag)) || 0), 0);
   return { mode: modeFor(activity.getAttribute('Sport')), startedAt: Date.parse(first(activity, 'Id') || laps[0]?.getAttribute('StartTime')),
-    seconds: sum('TotalTimeSeconds'), meters: sum('DistanceMeters') };
+    seconds: sum('TotalTimeSeconds'), meters: sum('DistanceMeters'),
+    heartRate: average(nodes(activity, 'Trackpoint').map(point => Number(first(point, 'Value') ?? NaN))) };
 }
 
 function fromGpx(xml) {
@@ -42,18 +50,21 @@ function fromGpx(xml) {
   if (tracks.length !== 1) throw Error('El archivo debe contener una sola actividad con hora de inicio y fin.');
   const [track] = tracks;
   const times = [];
+  const beats = [];
   let meters = 0;
   for (const segment of nodes(track, 'trkseg')) {
     let previous = null;
     for (const point of nodes(segment, 'trkpt')) {
       const time = Date.parse(first(point, 'time'));
       if (Number.isFinite(time)) times.push(time);
+      const hr = Number(first(point, 'hr'));
+      if (Number.isFinite(hr)) beats.push(hr);
       if (previous) meters += segmentDistance(previous, point);
       previous = point;
     }
   }
   const startedAt = times[0];
-  return { mode: modeFor(first(track, 'type')), startedAt, seconds: (times.at(-1) - startedAt) / 1000, meters };
+  return { mode: modeFor(first(track, 'type')), startedAt, seconds: (times.at(-1) - startedAt) / 1000, meters, heartRate: average(beats) };
 }
 
 export async function readActivityFile(file, source) {
@@ -74,7 +85,7 @@ export async function readActivityFile(file, source) {
   const digest = await crypto.subtle.digest('SHA-256', fingerprint);
   const externalId = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   return { source, externalId, mode: summary.mode, startedAt: summary.startedAt, minutes,
-    date: dateKey(new Date(summary.startedAt)), distance: Number.isFinite(km) && km > 0 ? km : null };
+    date: dateKey(new Date(summary.startedAt)), distance: Number.isFinite(km) && km > 0 ? km : null, heartRate: summary.heartRate ?? null };
 }
 
 export function duplicateActivity(existing, candidate) {

@@ -1,4 +1,4 @@
-import { ATHLETIC, CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES, cardioLimit } from './catalog.mjs';
+import { ATHLETIC, CARDIO, CARDIO_POPULAR, EQUIPMENT, EXERCISES, GOALS, MUSCLES, cardioLimit } from './catalog.mjs';
 import { duplicateActivity, readActivityFile, stravaSummary } from './activities.mjs';
 import { currentLocale, LANGUAGES, setLanguage, t } from './i18n.mjs';
 import {
@@ -864,7 +864,7 @@ function intro(step = introStep) {
       <div class="ob-cards">${Object.entries(GOALS).map(([id, goal]) => `<label class="ob-card"><input type="radio" name="goal" value="${id}"${id === profile.goal ? ' checked' : ''}><span><strong>${tx(goal.label)}</strong><small>${tx(goal.copy)}</small></span></label>`).join('')}</div>`,
     `<h3>${tx('¿Cómo es tu semana?')}</h3>
       <fieldset><legend>${tx('Días disponibles para el gimnasio')}</legend>${checks('days', choices, profile.days.map(String))}</fieldset>
-      <fieldset><legend>${tx('Actividades que practicas')}</legend>${checks('sports', CARDIO, initial?.sports ?? [])}</fieldset>
+      <fieldset><legend>${tx('Actividades que practicas')}</legend>${checks('sports', CARDIO, initial?.sports ?? [], [...new Set([...CARDIO_POPULAR, ...(initial?.sports ?? []).filter(key => CARDIO[key] && key !== 'other'), 'other'])])}</fieldset>
       <div class="two-fields"><label class="field">${tx('Corridas por semana')}<span class="stepper">${button('Quitar una', 'step', { variant: 'step', symbol: 'minus', iconOnly: true, attrs: 'data-delta="-1"' })}<input name="runs" type="number" inputmode="numeric" min="0" max="14" step="1" value="${initial?.runs ?? 0}" required>${button('Sumar una', 'step', { variant: 'step', symbol: 'plus', iconOnly: true, attrs: 'data-delta="1"' })}</span></label>
       ${field('Km por corrida habitual', 'run-km', initial?.runKm ?? '', `type="number" inputmode="decimal" min="0.5" max="${cardioLimit('run').km}" step="0.1"`)}</div>
       <p class="small muted">${tx('Hasta 14 corridas por semana y {km} km por corrida.', { km: cardioLimit('run').km })}</p>`,
@@ -1079,6 +1079,11 @@ function editTarget(entry, profile) {
     ${field('Series de trabajo', 'sets', current.sets, 'type="number" min="1" max="12" required')}${field(t('Incremento ({unit})', { unit: profile.units }), 'step', displayWeight(current.step, profile.units), 'type="number" min="0" max="100" step="any" required')}</div><div class="dialog-actions">${submitButton()}</div>`, 'target', `data-id="${entry.id}"`);
 }
 
+// Average heart rate of the activity, optional (from a watch or band).
+function heartRateField(value = null) {
+  return field('Pulso promedio (BPM, opcional)', 'heartRate', value ?? '', 'type="number" inputmode="numeric" min="30" max="230" step="1"');
+}
+
 function effortField(effort = null) {
   const current = effort == null ? '' : String(effort);
   return `<label class="field">${tx('Esfuerzo de la sesión')}<select name="effort" aria-label="${tx('Esfuerzo de la sesión')}">${option('', 'Opcional', '')}
@@ -1095,6 +1100,7 @@ function logCardio(mode, minutes, imported, editing) {
     ${field('Distancia (km)', 'distance', activity?.distance ?? '', `type="number" inputmode="decimal" min="0.01" max="${cardioLimit(mode || model.profile.cardio).km}" step="any"`)}
     ${field('Minutos', 'minutes', Math.floor(seconds / 60), 'type="number" inputmode="numeric" min="0" max="600" required')}
     ${field('Segundos', 'seconds', seconds % 60, 'type="number" inputmode="numeric" min="0" max="59" required')}</div>
+    ${heartRateField(activity?.heartRate)}
     ${effortField(activity?.effort)}
     <label class="checkbox"><input type="checkbox" name="inGym"${activity?.inGym ? ' checked' : ''}>${tx('Lo hice en el gimnasio')}</label>
     <div class="dialog-actions">${submitButton(editing ? 'Guardar cambios' : 'Registrar actividad')}</div>`, 'cardio', attrs);
@@ -1106,6 +1112,7 @@ function logRun() {
     <div class="two-fields">${field('Minutos', 'minutes', '', 'type="number" inputmode="numeric" min="0" max="600" required')}
     ${field('Segundos', 'seconds', 0, 'type="number" inputmode="numeric" min="0" max="59" required')}</div>
     ${field('Fecha', 'date', today, `type="date" max="${today}" required`)}
+    ${heartRateField()}
     <div class="dialog-actions">${submitButton('Guardar corrida')}</div>`, 'run');
   dialog.querySelector('[name="distance"]')?.focus();
 }
@@ -2005,13 +2012,15 @@ function submitDialog(form, values, view) {
     const limit = cardioLimit(mode);
     if (km > limit.km) return t('La distancia máxima para esta actividad es {km} km.', { km: limit.km });
     if (km > 0 && limit.pace && elapsed / 60 / km < limit.pace) return 'Revisa la distancia y el tiempo: ese ritmo no es posible.';
+    const heartRate = values.get('heartRate') ? Math.round(Number(values.get('heartRate'))) : null;
+    if (heartRate !== null && !(heartRate >= 30 && heartRate <= 230)) return 'El pulso promedio debe estar entre 30 y 230 BPM.';
     const preserveStart = record?.data.date === date ? record.data.startedAt : 0;
     const startedAt = Number(form.dataset.started) || preserveStart || (date === today ? Date.now() : new Date(`${date}T12:00:00`).getTime());
     const data = {
       ...record?.data,
       date, title: CARDIO[mode], kind: 'cardio', mode, startedAt, endedAt: startedAt,
       minutes: elapsed / 60, inGym: values.has('inGym'), entries: [],
-      distance: Number(values.get('distance')) || null, effort: Number(values.get('effort')) || null,
+      distance: Number(values.get('distance')) || null, effort: Number(values.get('effort')) || null, heartRate,
       ...(form.dataset.source ? { source: form.dataset.source, externalId: form.dataset.externalId } : {}),
     };
     if (data.source && duplicateActivity(model.sessions.filter(item => item.id !== record?.id), data)) return 'Esta actividad ya está en tu historial.';

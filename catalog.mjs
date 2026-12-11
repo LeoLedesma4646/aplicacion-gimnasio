@@ -102,16 +102,26 @@ for (const [id, name, equipment, pattern, primary, secondary, step] of routineVa
 // The saved set's integer value represents seconds for timed variants.
 EXERCISES['weighted-plank'].timed = true;
 
+// Popular activities appear first (in this order); the rest go below in alphabetical order, and
+// "Otro deporte" is always last. Adding a key here also requires it in firestore.rules (sport()).
+export const CARDIO_POPULAR = ['run', 'walk', 'bike', 'swim', 'football', 'basketball', 'volleyball', 'tennis', 'padel', 'pingpong', 'surf', 'hike', 'yoga'];
 export const CARDIO = {
   run: 'Corrida', bike: 'Bicicleta', walk: 'Caminata', swim: 'Natación', tennis: 'Tenis', football: 'Fútbol',
-  volleyball: 'Vóley', basketball: 'Básquet', padel: 'Pádel', hike: 'Senderismo', yoga: 'Yoga', other: 'Otro deporte',
+  volleyball: 'Vóley', basketball: 'Básquet', padel: 'Pádel', hike: 'Senderismo', yoga: 'Yoga',
+  pingpong: 'Tenis de mesa', surf: 'Surf',
+  martial: 'Artes marciales', athletics: 'Atletismo', badminton: 'Bádminton', dance: 'Baile', baseball: 'Béisbol',
+  bowling: 'Bolos', boxing: 'Boxeo', climbing: 'Escalada', ski: 'Esquí', fronton: 'Frontón', golf: 'Golf',
+  handball: 'Handball', kayak: 'Kayak', skating: 'Patinaje', pilates: 'Pilates', rowing: 'Remo', rugby: 'Rugby',
+  skateboard: 'Skateboarding', squash: 'Squash',
+  other: 'Otro deporte',
 };
 
 // Realistic limits per activity: longest plausible distance in one session (km) and the fastest
 // plausible pace (minutes per km). They block typos like 5555555 km or a 30-second marathon.
 export const CARDIO_LIMITS = {
   run: { km: 100, pace: 2.5 }, walk: { km: 60, pace: 5 }, hike: { km: 80, pace: 5 }, bike: { km: 400, pace: 0.75 },
-  swim: { km: 30, pace: 8 }, default: { km: 50, pace: 0 },
+  swim: { km: 30, pace: 8 }, rowing: { km: 100, pace: 2 }, kayak: { km: 100, pace: 2 }, skating: { km: 200, pace: 1 },
+  ski: { km: 100, pace: 0.5 }, default: { km: 50, pace: 0 },
 };
 export const cardioLimit = mode => CARDIO_LIMITS[mode] ?? CARDIO_LIMITS.default;
 

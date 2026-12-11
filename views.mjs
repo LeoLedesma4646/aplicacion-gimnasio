@@ -1,5 +1,5 @@
 import { anatomy } from './anatomy.mjs';
-import { CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
+import { CARDIO, CARDIO_POPULAR, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
 import { currentLocale, t } from './i18n.mjs';
 import { exerciseGuide } from './exercise-guides.mjs';
 import { routineLabel } from './routine-names.mjs';
@@ -647,6 +647,7 @@ function activityDetails(data) {
   const pieces = [duration(data.minutes)];
   if (data.distance > 0) pieces.push(`${distance(data.distance)} km`);
   if (data.mode === 'run' && data.distance > 0) pieces.push(pace(data.minutes, data.distance));
+  if (data.heartRate > 0) pieces.push(`${data.heartRate} BPM`);
   if (exertionLoad(data) !== null) pieces.push(t('esfuerzo {n}/10', { n: data.effort }));
   if (data.source) pieces.push(data.source === 'strava' ? 'Strava' : 'Garmin');
   return pieces.join(' · ');
@@ -892,8 +893,11 @@ export function exerciseChoices(values = [], buttonMode = false) {
 
 // The user's own sports (from the welcome survey and plan) come first, then the rest.
 export function cardioOptions(value, favorites = []) {
-  const mine = [...new Set(favorites)].filter(key => CARDIO[key]);
-  const rest = Object.keys(CARDIO).filter(key => !mine.includes(key));
+  const mine = [...new Set(favorites)].filter(key => CARDIO[key] && key !== 'other');
+  const popular = CARDIO_POPULAR.filter(key => !mine.includes(key));
+  const more = Object.keys(CARDIO).filter(key => key !== 'other' && !mine.includes(key) && !CARDIO_POPULAR.includes(key))
+    .sort((a, b) => t(CARDIO[a]).localeCompare(t(CARDIO[b]), currentLocale()));
   const options = keys => keys.map(key => option(key, CARDIO[key], value)).join('');
-  return mine.length ? `<optgroup label="${tx('Tus deportes')}">${options(mine)}</optgroup><optgroup label="${tx('Más deportes')}">${options(rest)}</optgroup>` : options(rest);
+  const group = (label, keys) => keys.length ? `<optgroup label="${tx(label)}">${options(keys)}</optgroup>` : '';
+  return `${group('Tus deportes', mine)}${group('Populares', popular)}${group('Más deportes', [...more, 'other'])}`;
 }
