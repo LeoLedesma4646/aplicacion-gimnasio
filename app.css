@@ -490,6 +490,46 @@ legend { padding: 0 4px; color: var(--muted); font-size: .84rem; font-weight: 65
 .choices.stacked small { color: var(--muted); font-weight: 500; }
 .shared-actions { flex-wrap: wrap; }
 
+/* Welcome flow for new accounts: one question per screen, full screen on phones. */
+dialog.onboarding-dialog { width: min(560px, 100vw); }
+.onboarding-dialog .dialog-head h2 { font-size: 1rem; color: var(--muted); }
+.ob-progress { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 18px; }
+.ob-progress span { height: 5px; border-radius: 3px; background: var(--line); transition: background .2s; }
+.ob-progress span.done { background: var(--accent); }
+.ob-step { display: grid; gap: 14px; animation: ob-in .22s ease-out; }
+.ob-step[hidden] { display: none; }
+.ob-step h3 { font-size: 1.45rem; line-height: 1.2; letter-spacing: -.02em; margin: 0; }
+.ob-step > p { margin: -6px 0 0; }
+.ob-hero { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 8px 0 4px; }
+.ob-hero img { border-radius: 18px; }
+.ob-hero > .icon { width: 48px; height: 48px; color: #c2410c; }
+.ob-hero p { margin: 0; color: var(--muted); max-width: 26rem; }
+.ob-points { display: grid; gap: 10px; list-style: none; margin: 0; padding: 14px; border-radius: 12px; background: var(--quiet); }
+.ob-points li { display: flex; align-items: center; gap: 10px; }
+.ob-points .icon { flex: 0 0 auto; width: 20px; height: 20px; color: var(--accent); }
+.ob-cards { display: grid; gap: 8px; }
+.ob-card, .ob-goal { position: relative; cursor: pointer; }
+.ob-card input, .ob-goal input { position: absolute; opacity: 0; pointer-events: none; }
+.ob-card span { display: grid; gap: 3px; padding: 13px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; }
+.ob-card small { color: var(--muted); font-size: .84rem; line-height: 1.35; }
+.ob-card:has(input:checked) span, .ob-goal:has(input:checked) span { border-color: var(--accent); background: var(--ice); box-shadow: inset 0 0 0 1px var(--accent); }
+.ob-card:has(input:focus-visible) span, .ob-goal:has(input:focus-visible) span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ob-goals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.ob-goal span { display: grid; justify-items: center; padding: 12px 4px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; }
+.ob-goal strong { font-size: 1.6rem; line-height: 1; }
+.ob-goal small { color: var(--muted); font-size: .76rem; }
+.onboarding-dialog .choices label { min-height: 44px; padding-inline: 12px; }
+.onboarding-dialog .choices label:has(input:checked) { border-color: var(--accent); background: var(--ice); }
+.ob-actions { position: sticky; bottom: 0; background: #fff; padding-top: 10px; justify-content: space-between; }
+.ob-actions .btn[type="submit"] { min-width: 9rem; min-height: 50px; }
+@keyframes ob-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ob-step { animation: none; } }
+@media (max-width: 760px) {
+  dialog.onboarding-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  dialog.onboarding-dialog .dialog-body { min-height: calc(100dvh - 80px); display: flex; flex-direction: column; }
+  dialog.onboarding-dialog .ob-actions { margin-top: auto; padding-bottom: env(safe-area-inset-bottom); }
+}
+
 /* End-of-session summary. */
 .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
 .summary-grid div { padding: 11px 12px; border-radius: 10px; background: var(--quiet); }
