@@ -1837,7 +1837,7 @@ async function initializeAuth() {
     void loadInvite().catch(() => {});
     firebase.observeUser(current => {
       authPhase = 'ready';
-      if (current?.uid === user?.uid) { renderChrome(); introduceIfNeeded(); return; }
+      if (current?.uid === user?.uid) { renderChrome(); introduceIfNeeded(); routeLoaders(); return; }
       store.close();
       user = current;
       accountFeatures = undefined;

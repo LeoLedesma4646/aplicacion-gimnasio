@@ -65,7 +65,7 @@ function personRow(person, community, uid) {
 function routinesFeed(community, filters, status) {
   const list = community.routines.filter(item => !community.blocked.has(item.owner))
     .filter(item => !community.tag || (community.tag === 'serie' ? item.official : item.tags?.includes(community.tag)));
-  const featured = list.filter(item => item.official);
+  const featured = list.filter(item => item.official).sort((a, b) => a.title.localeCompare(b.title, 'es', { numeric: true }));
   const others = list.filter(item => !item.official);
   const section = (heading, items) => items.length ? `<h3 class="feed-heading">${tx(heading)}</h3><ul class="community-list">${items.map(routineCard).join('')}</ul>` : '';
   return `<div class="chip-filters" role="group" aria-label="${tx('Filtrar rutinas')}">${filters.map(([id, label]) => `<button type="button" class="filter-chip" data-action="community-tag" data-tag="${id}" aria-pressed="${community.tag === id}">${tx(label)}</button>`).join('')}</div>
