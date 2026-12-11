@@ -44,8 +44,7 @@ const postDate = post => formatDate(post.date, { weekday: 'short', day: 'numeric
 // The reaction is called "¡Vamos!"; its data keeps the original "fuerza" name.
 function cheerButton(post, community, uid) {
   const given = community.given.has(post.id);
-  // On your own post there is nothing to press: show how many cheers it received instead.
-  if (post.owner === uid) return `<span class="cheer-own">${icon('flame')}${tx('Ánimos recibidos: {n}', { n: number(post.fuerza ?? 0) })}</span>`;
+  // Anyone can cheer once per post, including on their own.
   return `<button type="button" class="btn ${given ? 'soft' : 'outline'} fuerza" data-action="fuerza" data-id="${safe(post.id)}"${given ? ' disabled' : ''} aria-pressed="${given}" title="${tx('Anima a {name}', { name: post.ownerName })}">${icon('flame')}${tx('¡Vamos!')}<span class="fuerza-count">${number(post.fuerza ?? 0)}</span></button>`;
 }
 

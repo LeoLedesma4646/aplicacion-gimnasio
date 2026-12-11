@@ -810,5 +810,3 @@ dialog.onboarding-dialog { width: min(560px, 100vw); }
 .eyebrow { margin: 0 0 4px; font-size: .85rem; }
 .eyebrow a { color: var(--accent-ink); text-decoration: none; }
 @media (pointer: coarse) { .comment-hint { visibility: hidden; } }
-.cheer-own { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--muted); font-size: .9rem; font-weight: 600; }
-.cheer-own .icon { width: 18px; height: 18px; color: var(--flame-ink); }
