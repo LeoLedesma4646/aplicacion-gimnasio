@@ -1,4 +1,4 @@
-const CACHE = 'serie-app-v32';
+const CACHE = 'serie-app-v33';
 const base = self.registration.scope;
 const files = [
   'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs', 'exercise-guides.mjs', 'routine-names.mjs', 'session-timer.mjs', 'streak.mjs', 'community-views.mjs',
@@ -44,7 +44,9 @@ self.addEventListener('fetch', event => {
       if (saved) return saved;
     }
     try {
-      const response = await fetch(request);
+      // App files are revalidated with the server on every load (cheap 304 when unchanged),
+      // so a new version arrives on the next open instead of after GitHub Pages' 10-minute cache.
+      const response = isSdk || isGuide ? await fetch(request) : await fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' });
       if (response.ok && (isSdk || isGuide || request.mode === 'navigate' || files.some(file => request.url === new URL(file, base).href))) {
         await cache.put(request, response.clone());
       }
