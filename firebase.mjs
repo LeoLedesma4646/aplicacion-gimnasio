@@ -397,6 +397,17 @@ export async function giveFuerza(postId) {
   });
 }
 
+export async function removeFuerza(postId) {
+  const uid = me();
+  const marker = doc(db, 'fuerza', `${postId}_${uid}`);
+  const ref = doc(db, 'posts', postId);
+  await runTransaction(db, async transaction => {
+    if (!(await transaction.get(marker)).exists()) return;
+    transaction.delete(marker);
+    transaction.update(ref, { fuerza: increment(-1) });
+  });
+}
+
 // ---- Invitations: a personal link (?ref=<uid>). Whoever joins with it follows the inviter,
 // and new accounts are counted once per person for the inviter.
 export async function inviterProfile(uid) {

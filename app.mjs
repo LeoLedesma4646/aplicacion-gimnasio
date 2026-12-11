@@ -25,6 +25,7 @@ const freshCommunity = () => ({ tab: 'rutinas', tag: '', loading: false, error: 
 let community = freshCommunity();
 let sharedView = { id: '', loading: false, routine: null };
 let postView = { id: '', loading: false, post: null, comments: [] };
+const cheering = new Set();
 const drafts = new Map();
 const openHistory = new Set();
 const introduced = new Set();
@@ -1403,13 +1404,22 @@ const actions = {
   },
   async fuerza({ id }) {
     // The same post can be on the feed and on its own page; both copies are updated.
+    // Tapping again takes it back, like any social network. One request per post at a time.
     const copies = [community.posts.find(item => item.id === id), postView.post?.id === id ? postView.post : null].filter(Boolean);
-    if (!copies.length || community.given.has(id)) return;
-    community.given.add(id);
-    for (const post of copies) post.fuerza = (post.fuerza ?? 0) + 1;
-    buzz(30);
+    if (!copies.length || cheering.has(id)) return;
+    const giving = !community.given.has(id);
+    const step = giving ? 1 : -1;
+    const apply = sign => {
+      if (giving === (sign > 0)) community.given.add(id); else community.given.delete(id);
+      for (const post of copies) post.fuerza = Math.max(0, (post.fuerza ?? 0) + step * sign);
+    };
+    cheering.add(id);
+    apply(1);
+    if (giving) buzz(30);
     render();
-    try { await firebase.giveFuerza(id); } catch (error) { community.given.delete(id); for (const post of copies) post.fuerza -= 1; render(); notice(communityError(error)); }
+    try { await (giving ? firebase.giveFuerza(id) : firebase.removeFuerza(id)); }
+    catch (error) { apply(-1); render(); notice(communityError(error)); }
+    finally { cheering.delete(id); }
   },
   'post-delete'({ id }) {
     openDialog('Eliminar publicación', `<p class="muted">${tx('La publicación dejará de verse en Comunidad. Tu entrenamiento sigue en tu historial.')}</p>

@@ -44,8 +44,8 @@ const postDate = post => formatDate(post.date, { weekday: 'short', day: 'numeric
 // The reaction is called "¡Vamos!"; its data keeps the original "fuerza" name.
 function cheerButton(post, community, uid) {
   const given = community.given.has(post.id);
-  // Anyone can cheer once per post, including on their own.
-  return `<button type="button" class="btn ${given ? 'soft' : 'outline'} fuerza" data-action="fuerza" data-id="${safe(post.id)}"${given ? ' disabled' : ''} aria-pressed="${given}" title="${tx('Anima a {name}', { name: post.ownerName })}">${icon('flame')}${tx('¡Vamos!')}<span class="fuerza-count">${number(post.fuerza ?? 0)}</span></button>`;
+  // Anyone can cheer once per post, including their own, and tap again to take it back.
+  return `<button type="button" class="btn ${given ? 'soft' : 'outline'} fuerza" data-action="fuerza" data-id="${safe(post.id)}" aria-pressed="${given}" title="${tx('Anima a {name}', { name: post.ownerName })}">${icon('flame')}${tx('¡Vamos!')}<span class="fuerza-count">${number(post.fuerza ?? 0)}</span></button>`;
 }
 
 function postCard(post, community, uid) {

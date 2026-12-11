@@ -810,3 +810,4 @@ dialog.onboarding-dialog { width: min(560px, 100vw); }
 .eyebrow { margin: 0 0 4px; font-size: .85rem; }
 .eyebrow a { color: var(--accent-ink); text-decoration: none; }
 @media (pointer: coarse) { .comment-hint { visibility: hidden; } }
+.fuerza[aria-pressed="true"] .icon { fill: currentColor; }
