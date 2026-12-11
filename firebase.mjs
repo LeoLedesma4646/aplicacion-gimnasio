@@ -205,11 +205,11 @@ export function currentName() { return auth.currentUser?.displayName ?? ''; }
 
 export async function getProfile(uid = me()) { return plain(await getDocFromServer(doc(db, 'profiles', uid))); }
 
-export async function saveProfile({ name, bio, sports }) {
+export async function saveProfile({ name, bio, sports, private: locked = false }) {
   const uid = me();
   const ref = doc(db, 'profiles', uid);
   const existing = await getDocFromServer(ref);
-  const data = { uid, name, nameLower: name.toLocaleLowerCase(), bio, sports, updatedAt: serverTimestamp() };
+  const data = { uid, name, nameLower: name.toLocaleLowerCase(), bio, sports, private: locked === true, updatedAt: serverTimestamp() };
   await setDoc(ref, existing.exists() ? { ...data, createdAt: existing.data().createdAt } : { ...data, createdAt: serverTimestamp() });
 }
 
@@ -231,6 +231,52 @@ export async function setFollow(uid, on) {
   const ref = doc(db, 'follows', `${me()}_${uid}`);
   if (on) await setDoc(ref, { follower: me(), followed: uid, at: serverTimestamp() });
   else await deleteDoc(ref);
+}
+
+// ---- Private profiles: following needs a request that the owner accepts.
+export async function requestFollow(uid, name) {
+  await setDoc(doc(db, 'followRequests', `${me()}_${uid}`), { requester: me(), target: uid, requesterName: name, at: serverTimestamp() });
+}
+
+export function cancelRequest(uid) { return deleteDoc(doc(db, 'followRequests', `${me()}_${uid}`)); }
+
+export async function myRequests() {
+  const [sent, received] = await Promise.all([
+    getDocsFromServer(query(collection(db, 'followRequests'), where('requester', '==', me()))),
+    getDocsFromServer(query(collection(db, 'followRequests'), where('target', '==', me()))),
+  ]);
+  return { sent: sent.docs.map(item => item.data().target), received: received.docs.map(item => ({ uid: item.data().requester, name: item.data().requesterName })) };
+}
+
+// Accepting writes the follow on the requester's behalf (allowed by the rules while the request
+// exists) and then removes the request.
+export async function answerRequest(requester, accept) {
+  const uid = me();
+  const request = doc(db, 'followRequests', `${requester}_${uid}`);
+  if (accept) await setDoc(doc(db, 'follows', `${requester}_${uid}`), { follower: requester, followed: uid, at: serverTimestamp() });
+  await deleteDoc(request);
+}
+
+export async function followers() {
+  const found = await getDocsFromServer(query(collection(db, 'follows'), where('followed', '==', me())));
+  return found.docs.map(item => item.data().follower);
+}
+
+// ---- Comments on posts.
+export async function comments(postId) {
+  const found = await getDocsFromServer(query(collection(db, 'comments'), where('post', '==', postId), orderBy('at', 'asc'), limit(100)));
+  return found.docs.map(plain).map(item => ({ ...item, when: millis(item.at) }));
+}
+
+export function addComment(postId, authorName, text) {
+  return addDoc(collection(db, 'comments'), { post: postId, author: me(), authorName, text, at: serverTimestamp() });
+}
+
+export function deleteComment(id) { return deleteDoc(doc(db, 'comments', id)); }
+
+export async function getPost(id) {
+  const item = plain(await getDocFromServer(doc(db, 'posts', id)));
+  return item ? { ...item, at: millis(item.createdAt) } : null;
 }
 
 export async function followerCount(uid) {
@@ -294,22 +340,43 @@ export async function countRoutineSave(id) {
   });
 }
 
+// Posts from before audiences existed are marked public once by their owner, so the feed query finds them.
+export async function migratePosts() {
+  const found = await getDocsFromServer(query(collection(db, 'posts'), where('owner', '==', me()), limit(200)));
+  const old = found.docs.filter(item => !('audience' in item.data()));
+  for (let index = 0; index < old.length; index += 400) {
+    const batch = writeBatch(db);
+    for (const item of old.slice(index, index + 400)) batch.update(item.ref, { audience: 'public' });
+    await batch.commit();
+  }
+}
+
 export async function publishPost(sessionId, post) {
   const uid = me();
   const ref = doc(db, 'posts', `${uid}_${sessionId}`);
   const existing = await getDocFromServer(ref);
   if (existing.exists()) return ref.id;
-  await setDoc(ref, { ...post, owner: uid, fuerza: 0, createdAt: serverTimestamp() });
+  // A private profile shares the post only with its current followers (and itself).
+  const profile = await getDocFromServer(doc(db, 'profiles', uid));
+  const locked = profile.data()?.private === true;
+  const readers = locked ? [uid, ...(await followers())].slice(0, 500) : null;
+  await setDoc(ref, { ...post, owner: uid, fuerza: 0, audience: locked ? 'followers' : 'public', readers, createdAt: serverTimestamp() });
   return ref.id;
 }
 
 export function deletePost(id) { return deleteDoc(doc(db, 'posts', id)); }
 
+// Public posts from the people I follow, plus posts from private profiles that list me as a reader.
 export async function feed(uids) {
   const chunks = [];
   for (let index = 0; index < uids.length; index += 30) chunks.push(uids.slice(index, index + 30));
-  const pages = await Promise.all(chunks.map(chunk => getDocsFromServer(query(collection(db, 'posts'), where('owner', 'in', chunk), orderBy('createdAt', 'desc'), limit(30)))));
-  return pages.flatMap(page => page.docs.map(plain)).sort((a, b) => millis(b.createdAt) - millis(a.createdAt)).slice(0, 40)
+  const posts = collection(db, 'posts');
+  const pages = await Promise.all([
+    ...chunks.map(chunk => getDocsFromServer(query(posts, where('owner', 'in', chunk), where('audience', '==', 'public'), orderBy('createdAt', 'desc'), limit(30)))),
+    getDocsFromServer(query(posts, where('readers', 'array-contains', me()), orderBy('createdAt', 'desc'), limit(30))),
+  ]);
+  const unique = new Map(pages.flatMap(page => page.docs.map(plain)).map(post => [post.id, post]));
+  return [...unique.values()].sort((a, b) => millis(b.createdAt) - millis(a.createdAt)).slice(0, 40)
     .map(post => ({ ...post, at: millis(post.createdAt) }));
 }
 

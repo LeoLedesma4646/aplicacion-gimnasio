@@ -8,21 +8,23 @@ import {
 import { routineLabel } from './routine-names.mjs';
 import { createStore, readLocal, uid } from './store.mjs';
 import { streakState, STREAK_GOALS } from './streak.mjs';
-import { communityPage, ROUTINE_TAGS, sharedRoutinePage, shareUrl } from './community-views.mjs';
+import { communityPage, postPage, ROUTINE_TAGS, sharedRoutinePage, shareUrl } from './community-views.mjs';
+import { chime, notifyRestEnd, unlockSound } from './session-timer.mjs';
 import { activeMs, addRest, buzz, clearTimer, clock, finishMinutes, keepAwake, restLeft, startRest, stopRest, togglePause } from './session-timer.mjs';
 import { createUsageClock, dashboardMarkup } from './usage.mjs';
 import {
   button, cardioOptions, checks, chrome, exerciseChoices, historyPage, icon, option,
-  MEASUREMENTS, exerciseHistoryPanel, exerciseTrend, pastWorkoutPanel, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, sessionSummary, techniquePanel, todayPage, tx,
+  MEASUREMENTS, alternativesPanel, exerciseHistoryPanel, exerciseTrend, pastWorkoutPanel, planPage, planTitle, progressPage, routinePreview, safe, sessionPage, sessionSummary, techniquePanel, todayPage, tx,
 } from './views.mjs';
 
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
-const pages = { hoy: todayPage, plan: planPage, progreso: progressPage, historial: historyPage, sesion: sessionPage, comunidad: communityPage, rutina: sharedRoutinePage };
-const freshCommunity = () => ({ tab: 'rutinas', tag: '', loading: false, error: '', loadedAt: 0, routines: [], posts: [], given: new Set(), people: [], following: new Set(), blocked: new Set(), profile: undefined, followers: 0, search: '', admin: false });
+const pages = { hoy: todayPage, plan: planPage, progreso: progressPage, historial: historyPage, sesion: sessionPage, comunidad: communityPage, rutina: sharedRoutinePage, post: postPage };
+const freshCommunity = () => ({ tab: 'rutinas', tag: '', loading: false, error: '', loadedAt: 0, routines: [], posts: [], given: new Set(), people: [], following: new Set(), requested: new Set(), requests: [], blocked: new Set(), profile: undefined, followers: 0, search: '', admin: false });
 let community = freshCommunity();
 let sharedView = { id: '', loading: false, routine: null };
+let postView = { id: '', loading: false, post: null, comments: [] };
 const drafts = new Map();
 const openHistory = new Set();
 const introduced = new Set();
@@ -60,7 +62,7 @@ function context() {
   const model = readModel(store.records);
   const today = dateKey();
   const session = activeSession(model);
-  return { model, today, session, user, community, sharedView, streak: streakState(model, today), ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, quickAll, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
+  return { model, today, session, user, community, sharedView, postView, streak: streakState(model, today), ...buildPlan(model, today), recovery: readiness(model, today), planDate, map, drafts, expandedEntry, historyFilter, openHistory, quickId, quickDraft, quickAll, progressPeriod, progressExercise, routineWeek, calendarOffset, calendarDate };
 }
 
 // ---- Invitations: ?ref=<uid> is kept until the invited person signs in, then they follow the inviter.
@@ -193,7 +195,9 @@ async function loadCommunityTab() {
     community.given = new Set(community.posts.length ? await firebase.givenFuerza(community.posts.map(post => post.id)) : []);
   }
   if (community.tab === 'personas') {
-    community.people = await firebase.searchProfiles(community.search);
+    const [people, requests] = await Promise.all([firebase.searchProfiles(community.search), firebase.myRequests().catch(() => null)]);
+    community.people = people;
+    if (requests) Object.assign(community, { requested: new Set(requests.sent), requests: requests.received });
     if (community.profile) community.followers = await firebase.followerCount(user.uid);
   }
 }
@@ -211,8 +215,9 @@ function loadCommunity(force = false) {
   if (!firebase || community.loading || !force && community.loadedAt && Date.now() - community.loadedAt < 60000) return;
   if (!user) return communityTask(async () => { community.routines = await firebase.publicRoutines(); community.loadedAt = Date.now(); });
   return communityTask(async () => {
-    const [profile, follows, blocks, admin] = await Promise.all([firebase.getProfile(), firebase.following(), firebase.blocked(), firebase.isAdmin().catch(() => false)]);
-    Object.assign(community, { profile, following: new Set(follows), blocked: new Set(blocks), admin });
+    const [profile, follows, blocks, admin, requests] = await Promise.all([firebase.getProfile(), firebase.following(), firebase.blocked(), firebase.isAdmin().catch(() => false), firebase.myRequests().catch(() => ({ sent: [], received: [] }))]);
+    Object.assign(community, { profile, following: new Set(follows), blocked: new Set(blocks), admin, requested: new Set(requests.sent), requests: requests.received });
+    if (profile && !localStorage.getItem('serie-posts-audience')) void firebase.migratePosts().then(() => localStorage.setItem('serie-posts-audience', '1'), () => {});
     community.loadedAt = Date.now();
     await syncFriends();
     await loadCommunityTab();
@@ -244,9 +249,25 @@ async function loadShared(id) {
   if (route() === 'rutina') render();
 }
 
+async function loadPost(id, force = false) {
+  if (!firebase || !user || !id || !force && postView.id === id && (postView.loading || postView.post)) return;
+  postView = { id, loading: !force, post: force ? postView.post : null, comments: force ? postView.comments : [] };
+  render();
+  try {
+    if (!community.loadedAt) void loadCommunity();
+    const [post, comments] = await Promise.all([firebase.getPost(id), firebase.comments(id)]);
+    const given = post ? await firebase.givenFuerza([id]) : [];
+    if (given.length) community.given.add(id);
+    Object.assign(postView, { post, comments });
+  } catch { postView.post = null; }
+  postView.loading = false;
+  if (route() === 'post') render();
+}
+
 function routeLoaders() {
   if (route() === 'comunidad') void loadCommunity();
   if (route() === 'rutina') void loadShared(routeId());
+  if (route() === 'post') void loadPost(routeId());
 }
 
 async function ensureProfile(next) {
@@ -264,6 +285,9 @@ function publicProfileDialog(next = '') {
   openDialog(profile ? 'Editar perfil' : 'Crear perfil público', `${field('Nombre público', 'name', profile?.name ?? firebase?.currentName() ?? '', 'required minlength="2" maxlength="40" autocomplete="name"')}
     <label class="field">${tx('Sobre ti (opcional)')}<textarea name="bio" maxlength="160" rows="2">${safe(profile?.bio ?? '')}</textarea></label>
     <fieldset><legend>${tx('Deportes')}</legend><div class="choices">${SPORT_TAGS.map(tag => `<label><input type="checkbox" name="sports" value="${tag}"${profile?.sports?.includes(tag) ? ' checked' : ''}>${tx(ROUTINE_TAGS[tag])}</label>`).join('')}</div></fieldset>
+    <fieldset><legend>${tx('¿Quién puede seguirte?')}</legend><div class="choices stacked">
+      <label><input type="radio" name="privacy" value="public"${profile?.private ? '' : ' checked'}><span><strong>${tx('Perfil público')}</strong><small>${tx('Cualquiera puede seguirte y ver tus entrenamientos publicados.')}</small></span></label>
+      <label><input type="radio" name="privacy" value="private"${profile?.private ? ' checked' : ''}><span><strong>${tx('Perfil privado')}</strong><small>${tx('Tú apruebas cada solicitud. Lo que publiques desde ahora solo lo verán tus seguidores.')}</small></span></label></div></fieldset>
     <p class="small muted">${tx('Otras personas de Serie verán tu nombre, tus deportes y lo que decidas publicar. Tu historial, pesos y medidas siguen siendo privados.')}</p>
     <div class="dialog-actions">${submitButton(profile ? 'Guardar cambios' : 'Crear perfil')}</div>`, 'public-profile', `data-next="${safe(next)}"`);
 }
@@ -272,13 +296,13 @@ async function savePublicProfile(form, values) {
   const name = String(values.get('name') ?? '').trim().replace(/\s+/g, ' ');
   if (name.length < 2 || name.length > 40) return formError('Escribe un nombre de 2 a 40 caracteres.');
   try {
-    await firebase.saveProfile({ name, bio: String(values.get('bio') ?? '').trim().slice(0, 160), sports: values.getAll('sports').slice(0, 6) });
+    await firebase.saveProfile({ name, bio: String(values.get('bio') ?? '').trim().slice(0, 160), sports: values.getAll('sports').slice(0, 6), private: values.get('privacy') === 'private' });
     community.profile = await firebase.getProfile();
     const next = form.dataset.next ?? '';
     dialog.close();
     notice('Perfil guardado.');
     if (next.startsWith('publish:')) void publishDialog(next.slice(8));
-    else if (next.startsWith('post:')) void publishPost(next.slice(5));
+    else if (next.startsWith('post:')) sharePostDialog(next.slice(5));
     else render();
   } catch (error) { formError(communityError(error)); }
 }
@@ -331,24 +355,69 @@ function shareResult(id, visibility) {
     <div class="dialog-actions">${button('Copiar enlace', 'share-link', { variant: 'outline', attrs: `data-id="${safe(id)}"` })}${navigator.share ? button('Compartir', 'share-native', { symbol: 'share', attrs: `data-id="${safe(id)}"` }) : ''}<a class="btn outline" href="#rutina/${safe(id)}">${tx('Ver publicación')}</a></div>`);
 }
 
-async function publishPost(id) {
-  const { model } = context();
+// Before posting, the person picks what to share. Weights stay private unless they tick them.
+function sharePostDialog(id) {
+  const { model, streak } = context();
+  const session = model.sessions.find(record => record.id === id);
+  if (!session?.data.endedAt) return;
+  const gym = session.data.kind === 'gym';
+  const days = streak?.days ?? 0;
+  const choice = (name, label, hint, checked) => `<label><input type="checkbox" name="${name}"${checked ? ' checked' : ''}><span><strong>${tx(label)}</strong>${hint ? `<small>${safe(hint)}</small>` : ''}</span></label>`;
+  openDialog('Compartir entrenamiento', `<fieldset><legend>${tx('¿Qué quieres mostrar?')}</legend><div class="choices stacked">
+      ${choice('summary', gym ? 'Duración, series y cumplimiento' : 'Duración y distancia', '', true)}
+      ${choice('muscles', 'Músculos trabajados', '', true)}
+      ${gym ? choice('exercises', 'Ejercicios', t('Nombre y número de series de cada uno.'), true) : ''}
+      ${gym ? choice('weights', 'Pesos', t('La serie más pesada de cada ejercicio.'), false) : ''}
+      ${days ? choice('streak', 'Tu racha', t('{n} días de racha', { n: days }), true) : ''}</div></fieldset>
+    <label class="field">${tx('Comentario (opcional)')}<textarea name="note" maxlength="200" rows="2" placeholder="${tx('¿Cómo te fue?')}"></textarea></label>
+    <p class="small muted">${tx(community.profile?.private ? 'Solo lo verán tus seguidores.' : 'Lo verán las personas que te siguen.')}</p>
+    <div class="dialog-actions">${submitButton('Publicar')}</div>`, 'share-post', `data-id="${safe(id)}"`);
+}
+
+async function publishPost(id, values) {
+  const { model, streak } = context();
   const session = model.sessions.find(record => record.id === id);
   if (!session?.data.endedAt || !community.profile) return;
   const gym = session.data.kind === 'gym';
+  const show = name => values.has(name);
   const sets = sessionSets(model, id).filter(set => !set.data.warmup);
-  const muscles = [...new Set(sets.flatMap(set => EXERCISES[set.data.exerciseId]?.primary ?? []))].slice(0, 20);
+  const muscles = show('muscles') ? [...new Set(sets.flatMap(set => EXERCISES[set.data.exerciseId]?.primary ?? []))].slice(0, 20) : [];
   const title = gym ? t(routineLabel(session.data.title)) : t(CARDIO[session.data.mode] ?? session.data.title);
+  const exercises = [];
+  if (gym && show('exercises')) {
+    for (const set of sets) {
+      let item = exercises.find(entry => entry.e === set.data.exerciseId);
+      if (!item) { item = { e: set.data.exerciseId, s: 0 }; exercises.push(item); }
+      item.s += 1;
+      if (show('weights') && set.data.weight > 0 && (!item.w || set.data.weight > item.w)) Object.assign(item, { w: set.data.weight, r: set.data.reps ?? null });
+    }
+  }
+  const details = { ...(exercises.length ? { exercises: exercises.slice(0, 20) } : {}), ...(show('streak') && streak?.days ? { streak: streak.days } : {}) };
+  const note = String(values.get('note') ?? '').trim().slice(0, 200);
   try {
     await firebase.publishPost(id, {
       ownerName: community.profile.name, kind: gym ? 'gym' : 'cardio', title: title.slice(0, 100), date: session.data.date,
-      minutes: session.data.minutes ?? null, sets: gym ? sets.length : null, percent: gym ? sessionCompletion(model, session).percent : null,
-      muscles, distance: session.data.distance ?? null, mode: session.data.mode ?? null,
+      minutes: show('summary') ? session.data.minutes ?? null : null, sets: gym && show('summary') ? sets.length : null,
+      percent: gym && show('summary') ? sessionCompletion(model, session).percent : null,
+      muscles, distance: show('summary') ? session.data.distance ?? null : null, mode: session.data.mode ?? null,
+      ...(Object.keys(details).length ? { details } : {}), ...(note ? { note } : {}),
     });
     if (dialog.open) dialog.close();
     community.loadedAt = 0;
     notice('Publicado en Comunidad.');
   } catch (error) { notice(communityError(error)); }
+}
+
+async function sendComment(form, values) {
+  const text = String(values.get('text') ?? '').trim().replace(/\s+/g, ' ');
+  if (!text || !community.profile) return;
+  const submit = form.querySelector('button');
+  if (submit) submit.disabled = true;
+  try {
+    await firebase.addComment(form.dataset.post, community.profile.name, text.slice(0, 300));
+    postView.comments = await firebase.comments(form.dataset.post);
+    render();
+  } catch (error) { notice(communityError(error)); if (submit) submit.disabled = false; }
 }
 
 async function sendReport(form, values) {
@@ -365,6 +434,15 @@ function saveStreak(changes) {
   store.save([{ id: 'profile', type: 'profile', data: { ...model.profile, streak: { goal: streak.goal, pauses: streak.pauses.slice(-20) } } }]);
 }
 
+// A one-off timer at the exact end of the rest, so the alert still fires if the page is throttled
+// in the background (where the browser allows it).
+let restTimer;
+function scheduleRestCheck() {
+  clearTimeout(restTimer);
+  const left = timerSession ? restLeft(timerSession.id) : null;
+  if (left > 0) restTimer = setTimeout(tickTimer, left * 1000 + 50);
+}
+
 // Updates the stopwatch and rest countdown every second without re-rendering the page.
 function tickTimer() {
   if (!timerSession) return;
@@ -376,6 +454,8 @@ function tickTimer() {
   if (left <= 0) {
     stopRest();
     buzz([200, 100, 200]);
+    chime();
+    void notifyRestEnd(t('Descanso terminado'), t('Es hora de tu siguiente serie.'));
     if (row) row.hidden = true;
     notice('Descanso terminado.');
     return;
@@ -694,9 +774,19 @@ function editRunGoal() {
     <div class="dialog-actions">${submitButton()}</div>`, 'run-goal');
 }
 
+// Appearance is a device preference (kept in this browser): system by default, light or dark.
+function currentTheme() { try { return localStorage.getItem('serie-theme') || 'system'; } catch { return 'system'; } }
+function applyTheme(theme) {
+  try { theme === 'system' ? localStorage.removeItem('serie-theme') : localStorage.setItem('serie-theme', theme); } catch { /* storage unavailable */ }
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+
 function profileDialog() {
   const { model } = context();
+  const theme = currentTheme();
   openDialog('Idioma y perfil', `${profileFields(model.profile.setup)}
+    <label class="field">${tx('Apariencia')}<select name="theme">${option('system', 'Usar la del dispositivo', theme)}${option('light', 'Modo claro', theme)}${option('dark', 'Modo oscuro', theme)}</select></label>
     <div class="dialog-actions">${button('Editar encuesta', 'intro', { variant: 'outline' })}${submitButton()}</div>`, 'profile');
 }
 
@@ -1259,12 +1349,41 @@ const actions = {
   'community-tag'({ tag }) { community.tag = tag; render(); },
   'community-search-submit'(_, control) { control.closest('form')?.requestSubmit(); },
   'profile-public'() { if (user) publicProfileDialog(); else notice('Entra con Google para usar la Comunidad.'); },
-  async follow({ uid: target, on }) {
+  async follow({ uid: target, on, private: locked }) {
     try {
+      if (on === 'true' && locked === 'true') {
+        if (!(await ensureProfile(''))) return;
+        await firebase.requestFollow(target, community.profile.name);
+        community.requested.add(target);
+        render();
+        notice('Solicitud enviada. Podrás ver sus entrenamientos cuando la acepte.');
+        return;
+      }
       await firebase.setFollow(target, on === 'true');
       if (on === 'true') community.following.add(target); else community.following.delete(target);
       render();
       notice(on === 'true' ? 'Ahora sigues a esta persona.' : 'Dejaste de seguir a esta persona.');
+    } catch (error) { notice(communityError(error)); }
+  },
+  async 'follow-cancel'({ uid: target }) {
+    try { await firebase.cancelRequest(target); community.requested.delete(target); render(); notice('Solicitud cancelada.'); }
+    catch (error) { notice(communityError(error)); }
+  },
+  async 'request-answer'({ uid: requester, accept }) {
+    try {
+      await firebase.answerRequest(requester, accept === 'true');
+      community.requests = community.requests.filter(item => item.uid !== requester);
+      if (accept === 'true') community.followers += 1;
+      render();
+      notice(accept === 'true' ? 'Solicitud aceptada. Verá lo que publiques desde ahora.' : 'Solicitud rechazada.');
+    } catch (error) { notice(communityError(error)); }
+  },
+  'comment-submit'(_, control) { control.closest('form')?.requestSubmit(); },
+  async 'comment-delete'({ id }) {
+    try {
+      await firebase.deleteComment(id);
+      postView.comments = postView.comments.filter(item => item.id !== id);
+      render();
     } catch (error) { notice(communityError(error)); }
   },
   async block({ uid: target }) {
@@ -1283,24 +1402,31 @@ const actions = {
       <div class="dialog-actions">${submitButton('Enviar denuncia')}</div>`, 'report', `data-kind="${safe(kind)}" data-target="${safe(target)}"`);
   },
   async fuerza({ id }) {
-    const post = community.posts.find(item => item.id === id);
-    if (!post || community.given.has(id)) return;
+    // The same post can be on the feed and on its own page; both copies are updated.
+    const copies = [community.posts.find(item => item.id === id), postView.post?.id === id ? postView.post : null].filter(Boolean);
+    if (!copies.length || community.given.has(id)) return;
     community.given.add(id);
-    post.fuerza = (post.fuerza ?? 0) + 1;
+    for (const post of copies) post.fuerza = (post.fuerza ?? 0) + 1;
     buzz(30);
     render();
-    try { await firebase.giveFuerza(id); } catch (error) { community.given.delete(id); post.fuerza -= 1; render(); notice(communityError(error)); }
+    try { await firebase.giveFuerza(id); } catch (error) { community.given.delete(id); for (const post of copies) post.fuerza -= 1; render(); notice(communityError(error)); }
   },
   'post-delete'({ id }) {
     openDialog('Eliminar publicación', `<p class="muted">${tx('La publicación dejará de verse en Comunidad. Tu entrenamiento sigue en tu historial.')}</p>
       <div class="dialog-actions">${button('Eliminar publicación', 'post-delete-confirm', { variant: 'danger', attrs: `data-id="${safe(id)}"` })}</div>`);
   },
   async 'post-delete-confirm'({ id }) {
-    try { await firebase.deletePost(id); community.posts = community.posts.filter(post => post.id !== id); dialog.close(); render(); notice('Publicación eliminada.'); }
+    try {
+      await firebase.deletePost(id);
+      community.posts = community.posts.filter(post => post.id !== id);
+      dialog.close();
+      if (route() === 'post') { postView = { id: '', loading: false, post: null, comments: [] }; location.hash = 'comunidad'; } else render();
+      notice('Publicación eliminada.');
+    }
     catch (error) { notice(communityError(error)); }
   },
   'routine-publish'({ id }) { if (dialog.open) dialog.close(); void publishDialog(id); },
-  async 'post-publish'({ id }) { if (await ensureProfile(`post:${id}`)) await publishPost(id); },
+  async 'post-publish'({ id }) { if (await ensureProfile(`post:${id}`)) sharePostDialog(id); },
   async 'shared-save'({ id }) {
     const item = sharedView.routine;
     if (!item || item.id !== id || !user) return;
@@ -1397,6 +1523,31 @@ const actions = {
     calendarDate = calendarDate === date ? '' : date;
     render();
     main.querySelector(`[data-action="calendar-day"][data-date="${date}"]`)?.focus({ preventScroll: true });
+  },
+  'exercise-alternatives'({ id, entry, quick, pick }) {
+    if (!Object.hasOwn(EXERCISES, id)) return;
+    const { model } = context();
+    openDialog(t('Alternativas a {name}', { name: t(EXERCISES[id].name) }), alternativesPanel(model, id, pick, `data-entry="${safe(entry ?? '')}" data-quick="${safe(quick ?? 'false')}"`), '', '', true);
+  },
+  // Swap in the alternative: an exercise without sets is replaced; one with sets keeps them and the
+  // alternative is added right after it, with the same target.
+  'alternative-use'({ id, entry, quick }) {
+    if (!Object.hasOwn(EXERCISES, id)) return;
+    dialog.close();
+    if (quick === 'true') { quickId = id; quickDraft = {}; render(); return; }
+    const { model, session } = context();
+    const current = session?.data.entries.find(item => item.id === entry);
+    if (!current) return;
+    const target = { ...current.target, step: EXERCISES[id].step };
+    const hasSets = sessionSets(model, session.id).some(set => set.data.entryId === entry);
+    const entries = hasSets
+      ? session.data.entries.flatMap(item => item.id === entry ? [item, entryFor(id, model.profile, target)] : [item])
+      : session.data.entries.map(item => item.id === entry ? { ...item, exerciseId: id, target } : item);
+    const next = hasSets ? entries[entries.findIndex(item => item.id === entry) + 1] : current;
+    drafts.delete(entry);
+    expandedEntry = next.id;
+    saveSession(session, { entries });
+    notice(t('Cambiado por {name}.', { name: t(EXERCISES[id].name) }));
   },
   'exercise-guide'({ id }) {
     if (Object.hasOwn(EXERCISES, id)) openDialog(EXERCISES[id].name, techniquePanel(EXERCISES[id]));
@@ -1573,7 +1724,13 @@ const actions = {
     render();
     notice(paused ? 'Cronómetro en pausa.' : 'Cronómetro reanudado.');
   },
-  'rest-add'() { addRest(30); tickTimer(); },
+  'rest-add'() { addRest(30); tickTimer(); scheduleRestCheck(); },
+  async 'rest-notify'(_, control) {
+    unlockSound();
+    const result = await Notification.requestPermission().catch(() => 'denied');
+    control.remove();
+    notice(result === 'granted' ? 'Te avisaremos al terminar el descanso, aunque salgas de la app.' : 'Sin permiso de notificaciones: te avisaremos con sonido y vibración.');
+  },
   'rest-skip'() { stopRest(); tickTimer(); },
   'quick-all'() { quickAll = !quickAll; render(); },
   step({ delta }, control) {
@@ -1623,7 +1780,7 @@ function registerSet(form, values, view) {
     if (pending) expandedEntry = pending.id;
   }
   const finishedAll = expandedEntry === entry.id && done >= (entry.target?.sets ?? Infinity);
-  if (!actual.warmup && !finishedAll) startRest(session.id);
+  if (!actual.warmup && !finishedAll) { startRest(session.id); unlockSound(); scheduleRestCheck(); }
   render();
   if (expandedEntry !== entry.id) document.querySelector(`[data-action="entry-toggle"][data-id="${expandedEntry}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   notice(actual.warmup ? 'Calentamiento registrado.' : 'Serie registrada.');
@@ -1877,6 +2034,8 @@ document.addEventListener('submit', event => {
   if (form.dataset.form === 'public-profile') { void savePublicProfile(form, values); return; }
   if (form.dataset.form === 'publish-routine') { void publishRoutineForm(form, values); return; }
   if (form.dataset.form === 'report') { void sendReport(form, values); return; }
+  if (form.dataset.form === 'share-post') { void publishPost(form.dataset.id, values); return; }
+  if (form.dataset.form === 'comment') { void sendComment(form, values); return; }
   if (form.dataset.form === 'community-search') { community.search = String(values.get('q') ?? ''); void communityTask(loadCommunityTab); return; }
   const error = submitDialog(form, values, context());
   if (error) return formError(error);
@@ -1891,6 +2050,7 @@ document.addEventListener('submit', event => {
 });
 
 document.addEventListener('change', event => {
+  if (event.target.name === 'theme' && event.target.closest('#dialog')) { applyTheme(event.target.value); return; }
   // The distance limit follows the activity chosen in the cardio form.
   if (event.target.name === 'mode' && event.target.closest('#dialog')) {
     const distance = event.target.form?.querySelector('[name="distance"]');

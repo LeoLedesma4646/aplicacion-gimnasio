@@ -77,6 +77,44 @@ export function buzz(pattern) {
   try { navigator.vibrate?.(pattern); } catch { /* not supported */ }
 }
 
+// A short, soft two-note chime (no audio file). Browsers only allow sound after a tap, so
+// unlockSound() runs when a set is logged and the rest begins.
+let audio = null;
+export function unlockSound() {
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') void audio.resume();
+  } catch { audio = null; }
+}
+
+export function chime() {
+  if (!audio) return;
+  const start = audio.currentTime + 0.02;
+  for (const [frequency, offset] of [[659.25, 0], [880, 0.16]]) {
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    tone.type = 'sine';
+    tone.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, start + offset);
+    gain.gain.exponentialRampToValueAtTime(0.12, start + offset + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.45);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(start + offset);
+    tone.stop(start + offset + 0.5);
+  }
+}
+
+// Shows a system notification when the rest ends while the app is in the background.
+export async function notifyRestEnd(title, body) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || document.visibilityState === 'visible') return;
+    const registration = await navigator.serviceWorker?.ready;
+    const options = { body, tag: 'serie-rest', renotify: true, icon: './assets/serie-icono-192.png', badge: './assets/serie-icono-192.png' };
+    if (registration?.showNotification) await registration.showNotification(title, options);
+    else new Notification(title, options);
+  } catch { /* notifications unavailable */ }
+}
+
 // Keeps the screen on while a session is open on the Session page.
 let lock = null;
 export async function keepAwake(on) {

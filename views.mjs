@@ -39,6 +39,9 @@ const paths = {
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><path d="M16 4.5a3 3 0 0 1 0 6m2.5 3.7A5 5 0 0 1 21 19v1"/>',
   share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.5m-7.6 6.9 7.6 4.5"/>',
   flame: '<path d="M12 22c4 0 7-2.7 7-6.6 0-3.1-1.9-5.5-3.6-7.3.1 1.9-.6 3.4-2 4.1.3-3.6-1.7-6.9-4.4-9.2.2 3.2-1.4 5.3-2.9 7.2C4.9 11.9 5 13.3 5 15.4 5 19.3 8 22 12 22z"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  trash: '<path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? ''}</svg>`;
@@ -57,7 +60,7 @@ export function button(label, action, options = {}) {
 
 export function nav(page) {
   return [['hoy', 'Hoy', 'home'], ['plan', 'Plan', 'calendar'], ['progreso', 'Mi progreso', 'chart'], ['historial', 'Historial', 'history'], ['comunidad', 'Comunidad', 'users']].map(([id, label, symbol]) => `
-    <a class="nav-link" href="#${id}"${id === page || page === 'sesion' && id === 'hoy' || page === 'rutina' && id === 'comunidad' ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${safe(t(label))}</span></a>`).join('');
+    <a class="nav-link" href="#${id}"${id === page || page === 'sesion' && id === 'hoy' || (page === 'rutina' || page === 'post') && id === 'comunidad' ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${safe(t(label))}</span></a>`).join('');
 }
 
 export function chrome(page, user, sync, authPhase) {
@@ -65,7 +68,7 @@ export function chrome(page, user, sync, authPhase) {
   return {
     nav: nav(page),
     sidebar: `<button class="nav-link" type="button" data-action="account">${icon('user')}${user ? safe(name) : safe(t('Cuenta y acceso'))}</button>`,
-    breadcrumb: `<span class="muted">${tx('Entrenamiento')}</span>${icon('chevron')}<span>${tx({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso', comunidad: 'Comunidad', rutina: 'Comunidad' }[page])}</span>`,
+    breadcrumb: `<span class="muted">${tx('Entrenamiento')}</span>${icon('chevron')}<span>${tx({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso', comunidad: 'Comunidad', rutina: 'Comunidad', post: 'Comunidad' }[page])}</span>`,
     actions: `<button class="sync ${sync.tone}" type="button" data-action="sync" aria-label="${tx(sync.label)}" title="${tx(sync.label)}">${icon({ ok: 'cloud', error: 'alert' }[sync.tone] ?? 'phone')}<span class="sync-label">${tx(sync.label)}</span></button>
       ${user ? `<button class="btn outline icon-only" data-action="account" aria-label="${tx('Cuenta de {name}', { name })}"><span class="avatar">${safe(name[0])}</span></button>`
       : button('Entrar', 'google', { variant: 'outline', disabled: authPhase === 'starting' })}`,
@@ -239,6 +242,7 @@ function seriesLogger({ model, current, today, exercise, entryId, target, sets, 
     <div><strong>${safe(title)}</strong><span class="logger-reference">${safe(previousText)}${earlier ? ` · ${safe(formatDate(match.session.data.date, { day: 'numeric', month: 'short' }))}` : ''}</span>
       ${initial?.detail ? `<span class="logger-reference">${safe(initial.detail)}</span>` : ''}</div>
     <div class="logger-actions">${button('Ver técnica', 'exercise-guide', { variant: 'outline', attrs: `data-id="${exercise.id}"` })}
+      ${button('Alternativas', 'exercise-alternatives', { variant: 'outline', symbol: 'sync', attrs: `data-id="${exercise.id}" data-entry="${entryId}" data-quick="${quick}"` })}
       ${button('Historial', 'exercise-history', { variant: 'outline', symbol: 'history', attrs })}</div></div>
     ${latest && !latest.sets[position - 1] ? `<div class="logger-carry row"><span>${safe(formatDate(latest.session.data.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${safe(setsSummary(latest.sets, units))}</span>
     ${uniformWeight ? button(t('Usar {weight} {unit}', { weight: displayWeight(previous.weight, units), unit: units }), 'use-history-weight', { variant: 'soft', attrs: `data-entry="${entryId}" data-weight="${displayWeight(previous.weight, units)}" data-quick="${quick}"` }) : ''}</div>` : ''}
@@ -293,6 +297,39 @@ export const MEASUREMENTS = {
 };
 
 const formatNumber = value => new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 }).format(value);
+
+// Alternatives that train the same muscles: shared primary muscles weigh most, then overlap with
+// secondary ones; equipment the person has and that most gyms have comes first.
+const COMMON_EQUIPMENT = { machine: 3, cable: 3, dumbbell: 3, body: 2, bar: 1 };
+export function exerciseAlternatives(id, equipment = Object.keys(COMMON_EQUIPMENT), limit = 8) {
+  const base = EXERCISES[id];
+  if (!base) return [];
+  const overlap = (a, b) => a.filter(muscle => b.includes(muscle)).length;
+  return Object.values(EXERCISES).filter(item => item.id !== id && !item.timed === !base.timed)
+    .map(item => {
+      const primary = overlap(base.primary, item.primary);
+      const score = primary * 4 + overlap(base.primary, item.secondary) + overlap(base.secondary, item.primary) + overlap(base.secondary, item.secondary) * 0.5
+        - Math.abs(item.primary.length - base.primary.length) * 0.5 + (equipment.includes(item.equipment) ? 1 : -2) + (COMMON_EQUIPMENT[item.equipment] ?? 0) * 0.3
+        + (item.pattern === base.pattern ? 1 : 0);
+      return { item, primary, score };
+    })
+    .filter(({ primary }) => primary > 0)
+    .sort((a, b) => b.score - a.score).slice(0, limit).map(({ item }) => item);
+}
+
+export function alternativesPanel(model, id, selectedId, attrs) {
+  const base = EXERCISES[id];
+  const options = exerciseAlternatives(id, model.profile.equipment);
+  if (!options.length) return `<p class="empty">${tx('No encontramos alternativas para este ejercicio.')}</p>`;
+  const chosen = options.find(item => item.id === selectedId) ?? options[0];
+  const figure = (exercise, heading) => `<div class="alt-figure"><p class="small muted">${tx(heading)}</p><strong>${tx(exercise.name)}</strong>
+    ${atlas(model, zonesFor([{ exerciseId: exercise.id, sets: 1 }]), 'worked', { scope: `alt-${exercise.id}` })}</div>`;
+  return `<p class="small muted">${tx('Ejercicios que trabajan los mismos músculos, primero los de equipo más común.')}</p>
+    <div class="alt-compare">${figure(base, 'Ahora')}${figure(chosen, 'Alternativa')}</div>
+    <ul class="alt-list">${options.map(item => `<li><button type="button" class="alt-option" data-action="exercise-alternatives" data-id="${id}" data-pick="${item.id}" ${attrs} aria-pressed="${item === chosen}">
+      <span><strong>${tx(item.name)}</strong><small>${tx(EQUIPMENT[item.equipment])} · ${safe(item.primary.map(muscle => muscleName(muscle)).join(', '))}</small></span>${item === chosen ? icon('check') : ''}</button></li>`).join('')}</ul>
+    <div class="dialog-actions">${button('Usar esta alternativa', 'alternative-use', { symbol: 'sync', attrs: `data-id="${chosen.id}" data-from="${id}" ${attrs}` })}</div>`;
+}
 
 export function techniquePanel(exercise) {
   const { images, combined, wide, cue } = exerciseGuide(exercise.id, currentLocale());
@@ -578,6 +615,12 @@ function streakPanel(context) {
 
 export function routineMap(model, items) { return atlas(model, zonesFor(items), 'planned', { scope: 'routine' }); }
 
+// Muscles of a shared workout: from its exercises when shared, otherwise from the muscle list.
+export function postMap(model, exercises, muscles) {
+  const zones = exercises.length ? zonesFor(exercises.map(item => ({ exerciseId: item.e, sets: item.s }))) : Object.fromEntries(muscles.map(id => [id, { direct: 1, secondary: 0, exercises: {} }]));
+  return atlas(model, zones, 'worked', { scope: 'post' });
+}
+
 // Weekday on top and the routine's short name ("Full body 1") below; today's or the next one is highlighted.
 function routineDayButton(item, isToday, isNext) {
   const label = routineLabel(item.data.title);
@@ -754,7 +797,7 @@ function sessionBar(model, session, sets) {
   return `<div class="session-bar" data-session="${session.id}">
     ${idle ? `<p class="session-idle" role="status">${tx('¿Sigues entrenando? Tu última serie fue hace {n} min.', { n: idle })}</p>` : ''}
     <div class="rest-row" data-rest${rest > 0 ? '' : ' hidden'}><span>${tx('Descanso')}</span><strong data-rest-left>${rest > 0 ? clock(rest * 1000) : ''}</strong>
-      ${button('+30 s', 'rest-add', { variant: 'outline' })}${button('Saltar', 'rest-skip', { variant: 'outline' })}</div>
+      ${typeof Notification !== 'undefined' && Notification.permission === 'default' ? button('Avisarme', 'rest-notify', { variant: 'outline', symbol: 'clock' }) : ''}${button('+30 s', 'rest-add', { variant: 'outline' })}${button('Saltar', 'rest-skip', { variant: 'outline' })}</div>
     <div class="bar-row"><button type="button" class="timer${paused ? ' paused' : ''}" data-action="timer-toggle" aria-label="${tx(paused ? 'Reanudar' : 'Pausar')}" title="${tx(paused ? 'Reanudar' : 'Pausar')}">${icon(paused ? 'play' : 'pause')}<span class="timer-text"><span data-timer>${clock(activeMs(session))}</span><small>${tx(paused ? 'En pausa' : 'Tiempo de sesión')}</small></span></button>
       ${button('Finalizar', 'finish', { symbol: 'check' })}</div></div>`;
 }

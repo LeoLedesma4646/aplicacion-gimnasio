@@ -1,4 +1,4 @@
-const CACHE = 'serie-app-v48';
+const CACHE = 'serie-app-v49';
 const base = self.registration.scope;
 const files = [
   'index.html', 'app.css', 'app.mjs', 'views.mjs', 'anatomy.mjs', 'catalog.mjs', 'model.mjs', 'store.mjs', 'firebase.mjs', 'activities.mjs', 'exercise-guides.mjs', 'routine-names.mjs', 'session-timer.mjs', 'streak.mjs', 'community-views.mjs', 'goal-insights.mjs',
@@ -57,5 +57,16 @@ self.addEventListener('fetch', event => {
       if (request.mode === 'navigate') return cache.match(new URL('index.html', base));
       return Response.error();
     }
+  })());
+});
+
+// Tapping the rest notification brings Serie back to the Session page.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find(client => client.url.startsWith(base));
+    if (open) { await open.focus(); return; }
+    await self.clients.openWindow(new URL('#sesion', base).href);
   })());
 });
