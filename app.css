@@ -493,6 +493,12 @@ legend { padding: 0 4px; color: var(--muted); font-size: .84rem; font-weight: 65
 .choices.stacked small { color: var(--muted); font-weight: 500; }
 .shared-actions { flex-wrap: wrap; }
 
+/* Quiet progressive-overload hint above the first set. */
+.overload-hint { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--deep); font-size: .86rem; }
+.overload-hint .icon { width: 16px; height: 16px; flex: 0 0 auto; }
+.overload-hint span { flex: 1; }
+.overload-hint.used { opacity: .55; }
+
 /* Goal panel in Mi progreso. */
 .goal-panel { margin-bottom: 17px; }
 .goal-panel .panel-head p { margin: 0 0 2px; }

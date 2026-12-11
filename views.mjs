@@ -187,6 +187,28 @@ function setsSummary(sets, units) {
     : sets.map(set => seriesValue(set, units)).join(' / ');
 }
 
+// Progressive overload, quietly: one line above the first set with a "Use" link that fills the
+// form. Only when the history supports a change (more load, more reps or less load).
+function overloadHint(model, exercise, target, sessionId, units) {
+  const goal = { ...settings(exercise, model.profile), ...target };
+  const suggestion = progression(model, exercise, goal, sessionId);
+  if (!suggestion || !['load', 'reps', 'reduce'].includes(suggestion.kind) || suggestion.weight == null) return '';
+  if (readinessLight(model) && suggestion.kind !== 'reduce') return '';
+  const weight = displayWeight(suggestion.weight, units);
+  const text = {
+    load: t('Hoy puedes subir a {weight} {unit} × {reps}', { weight: formatNumber(weight), unit: units, reps: suggestion.reps }),
+    reps: t('Con {weight} {unit}, intenta {reps} repeticiones', { weight: formatNumber(weight), unit: units, reps: suggestion.reps }),
+    reduce: t('Prueba {weight} {unit} para volver al rango', { weight: formatNumber(weight), unit: units }),
+  }[suggestion.kind];
+  return `<p class="overload-hint" title="${tx(suggestion.reason)}">${icon('chart')}<span>${safe(text)}</span>
+    <button type="button" class="link-button" data-action="use-overload" data-weight="${weight}" data-reps="${suggestion.reps}">${tx('Usar')}</button></p>`;
+}
+
+const readinessLight = model => {
+  const today = model.recovery[new Date().toISOString().slice(0, 10)];
+  return today ? today.energy <= 1 || today.soreness >= 2 : false;
+};
+
 function seriesLogger({ model, current, today, exercise, entryId, target, sets, draft, quick = false, compact = false, blocked = false, warmup = '' }) {
   const units = model.profile.units;
   const position = sets.filter(item => !item.data.warmup).length + 1;
@@ -212,7 +234,8 @@ function seriesLogger({ model, current, today, exercise, entryId, target, sets, 
   const attrs = `data-exercise="${exercise.id}" data-current="${current?.id ?? ''}" data-date="${today}"`;
   const label = 'Registrar serie';
   const weightStep = Number(displayWeight(exercise.step || target?.step || 2.5, units)) || 1;
-  return `<div class="logger-meta">
+  const hint = position === 1 && !exercise.timed ? overloadHint(model, exercise, target, current?.id, units) : '';
+  return `${hint}<div class="logger-meta">
     <div><strong>${safe(title)}</strong><span class="logger-reference">${safe(previousText)}${earlier ? ` · ${safe(formatDate(match.session.data.date, { day: 'numeric', month: 'short' }))}` : ''}</span>
       ${initial?.detail ? `<span class="logger-reference">${safe(initial.detail)}</span>` : ''}</div>
     <div class="logger-actions">${button('Ver técnica', 'exercise-guide', { variant: 'outline', attrs: `data-id="${exercise.id}"` })}
@@ -701,7 +724,6 @@ function exerciseCard(context, entry, index, sets) {
         ${sets.length ? '' : button('Quitar ejercicio', 'entry-remove', { variant: 'outline', attrs: `data-id="${entry.id}"` })}</div>
       <p class="small muted">${tx(exercise.equipment === 'dumbbell' ? 'peso por mancuerna' : exercise.equipment === 'body' ? 'carga añadida' : EQUIPMENT[exercise.equipment])}</p>
       ${target.note ? `<p class="small muted">${safe(target.note)}</p>` : ''}
-      ${suggestion ? `<div class="suggestion"><div class="row"><strong>${tx(suggestion.label)}</strong>${suggestion.weight !== null && suggestion.kind !== 'hold' ? button('Usar sugerencia', 'apply-target', { variant: 'soft', attrs: `data-id="${entry.id}"` }) : ''}</div><p>${tx(suggestion.reason)}</p></div>` : ''}
     </details>
     ${setRows(sets, units)}</div>` : ''}</article>`;
 }

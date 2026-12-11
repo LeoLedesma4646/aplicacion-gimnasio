@@ -1209,6 +1209,16 @@ const actions = {
   sync() { store.retry(); if (!user) accountDialog(); else notice(store.status().label); },
   'dialog-close'() { dialog.close(); },
   invite() { void inviteDialog(); },
+  // Fills the set form under the hint with the suggested load and reps.
+  'use-overload'({ weight, reps }, control) {
+    const form = control.closest('.exercise-body, .quick-item')?.querySelector('.set-form');
+    if (!form) return;
+    for (const [name, value] of [['weight', weight], ['reps', reps]]) {
+      const input = form.querySelector(`[name="${name}"]`);
+      if (input && value) { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    }
+    control.closest('.overload-hint')?.classList.add('used');
+  },
   'invite-style'({ style }, control) {
     const area = dialog.querySelector('#invite-text');
     if (!area || !INVITE_STYLES[style]) return;
