@@ -15,6 +15,9 @@
   --ice-hover: #dbece0;
   --accent-line: #b8d3c3;
   --worked: #b65743;
+  --map-worked: #b0321f;
+  --map-worked-secondary: #f4b19f;
+  --map-worked-secondary-line: #e48d76;
   --planned: #28684b;
   --planned-secondary: #85c3a3;
   --ok: #277455;
@@ -263,7 +266,7 @@ figure { margin: 0; min-width: 0; }
 .figures figure { position: relative; }
 figcaption { color: var(--muted); font-size: .85rem; margin-top: 5px; }
 .anatomy { width: 100%; height: clamp(175px, 22vw, 295px); overflow: visible; --map-color: var(--planned); }
-.anatomy.worked { --map-color: var(--worked); }
+.anatomy.worked { --map-color: var(--map-worked); }
 .atlas-outline { fill: #d8d8d8; stroke: #b5b5b5; stroke-width: 3; pointer-events: none; }
 .anatomy[data-atlas="female-front"] { --atlas-face-brightness: 1.22; }
 .atlas-face { filter: grayscale(1) contrast(.82) brightness(var(--atlas-face-brightness, 1.20)); pointer-events: none; }
@@ -273,6 +276,9 @@ figcaption { color: var(--muted); font-size: .85rem; margin-top: 5px; }
 .muscle.direct, .muscle.secondary { fill: var(--map-color); stroke: var(--map-color); stroke-opacity: .85; stroke-width: 5; }
 .muscle.direct { fill-opacity: .65; }
 .muscle.secondary { fill-opacity: .43; }
+/* Worked muscles: a strong red for direct work and a clearly lighter salmon for secondary work. */
+.anatomy.worked .muscle.direct { fill-opacity: .9; stroke-opacity: 1; }
+.anatomy.worked .muscle.secondary { fill: var(--map-worked-secondary); fill-opacity: .95; stroke: var(--map-worked-secondary-line); stroke-opacity: .9; stroke-width: 4; }
 :where(.anatomy.planned) .muscle.secondary {
   fill: var(--planned-secondary);
   fill-opacity: .70;
@@ -306,7 +312,8 @@ figcaption { color: var(--muted); font-size: .85rem; margin-top: 5px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 13px; color: var(--muted); font-size: .75rem; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .swatch { height: 10px; width: 10px; border-radius: 3px; display: inline-block; background: var(--planned); opacity: .72; }
-.swatch.worked { background: var(--worked); }
+.swatch.worked { background: var(--map-worked); opacity: 1; }
+.swatch.worked.secondary { background: var(--map-worked-secondary); opacity: 1; }
 .swatch.secondary { opacity: .56; }
 .swatch.planned { opacity: 1; }
 .swatch.planned.secondary { background: var(--planned-secondary); }
