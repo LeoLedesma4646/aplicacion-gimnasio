@@ -1,6 +1,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {
-  getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut,
+  createUserWithEmailAndPassword, getAuth, GoogleAuthProvider, onAuthStateChanged, reload, sendEmailVerification, sendPasswordResetEmail,
+  signInWithEmailAndPassword, signInWithPopup, signOut, updateProfile,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
   addDoc, collection, deleteDoc, doc, documentId, getCountFromServer, getDoc, getDocFromServer, getDocs, getDocsFromServer, increment, initializeFirestore,
@@ -31,6 +32,39 @@ export function login(locale) {
 }
 
 export function logout() { return signOut(auth); }
+
+// ---- Email and password accounts. They can use the app only after verifying the address.
+const backToApp = () => ({ url: `${location.origin}${location.pathname}#hoy` });
+
+export async function signUpWithEmail(name, email, password, locale) {
+  auth.languageCode = locale;
+  const { user } = await createUserWithEmailAndPassword(auth, email, password);
+  if (name) await updateProfile(user, { displayName: name });
+  await sendEmailVerification(user, backToApp());
+  return user;
+}
+
+export function signInWithEmail(email, password) { return signInWithEmailAndPassword(auth, email, password); }
+
+export async function resendVerification(locale) {
+  if (!auth.currentUser) throw new Error('Sign-in required');
+  auth.languageCode = locale;
+  await sendEmailVerification(auth.currentUser, backToApp());
+}
+
+// Reloads the account after the person clicks the link in the email, and refreshes the token
+// so Firestore sees email_verified = true.
+export async function refreshVerification() {
+  if (!auth.currentUser) return null;
+  await reload(auth.currentUser);
+  if (auth.currentUser.emailVerified) await auth.currentUser.getIdToken(true);
+  return auth.currentUser;
+}
+
+export function resetPassword(email, locale) {
+  auth.languageCode = locale;
+  return sendPasswordResetEmail(auth, email, backToApp());
+}
 
 async function callGarmin(path, method, key, timeout) {
   const account = auth.currentUser;

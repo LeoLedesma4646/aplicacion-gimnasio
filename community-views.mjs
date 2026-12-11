@@ -22,7 +22,7 @@ const description = item => safe(item.official ? t(item.description) : item.desc
 const target = entry => `${entry.sets} × ${entry.min === entry.max ? entry.min : `${entry.min}–${entry.max}`}${EXERCISES[entry.exerciseId]?.timed ? ` ${t('s')}` : ''}`;
 
 function signInPanel(message) {
-  return `<section class="panel community-empty"><p>${tx(message)}</p>${button('Entrar con Google', 'google')}</section>`;
+  return `<section class="panel community-empty"><p>${tx(message)}</p>${button('Entrar', 'google')}</section>`;
 }
 
 function routineCard(item) {

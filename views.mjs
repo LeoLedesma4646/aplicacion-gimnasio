@@ -67,7 +67,7 @@ export function chrome(page, user, sync, authPhase) {
     breadcrumb: `<span class="muted">${tx('Entrenamiento')}</span>${icon('chevron')}<span>${tx({ hoy: 'Hoy', plan: 'Plan semanal', progreso: 'Mi progreso', historial: 'Historial', sesion: 'Sesión en curso', comunidad: 'Comunidad', rutina: 'Comunidad' }[page])}</span>`,
     actions: `<button class="sync ${sync.tone}" type="button" data-action="sync" aria-label="${tx(sync.label)}" title="${tx(sync.label)}">${icon({ ok: 'cloud', error: 'alert' }[sync.tone] ?? 'phone')}<span class="sync-label">${tx(sync.label)}</span></button>
       ${user ? `<button class="btn outline icon-only" data-action="account" aria-label="${tx('Cuenta de {name}', { name })}"><span class="avatar">${safe(name[0])}</span></button>`
-      : button('Entrar con Google', 'google', { variant: 'outline', disabled: authPhase === 'starting' })}`,
+      : button('Entrar', 'google', { variant: 'outline', disabled: authPhase === 'starting' })}`,
   };
 }
 

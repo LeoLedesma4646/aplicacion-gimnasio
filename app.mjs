@@ -49,6 +49,7 @@ let featuresRevision = 0;
 const usage = createUsageClock();
 let usageScreen = 'hoy';
 let authPhase = 'starting';
+let unverified = null;
 let toastTimer;
 let store = createStore({ change: storeChanged });
 
@@ -90,7 +91,7 @@ function inviteBanner() {
   const who = invite.name || t('Alguien');
   const detail = invite.name ? tx('Entra con Google y quedarán como amigos en Serie: verán sus rutinas y entrenamientos y podrán darse fuerza.', { name: who }) : tx('Entra con Google y quedarás como amigo de quien te invitó.');
   return `<section class="panel invite-banner"><div><strong>${tx('{name} te invitó a Serie', { name: who })}</strong>
-    <p class="small muted">${detail}</p></div>${button('Entrar con Google', 'google')}</section>`;
+    <p class="small muted">${detail}</p></div>${button('Entrar', 'google')}</section>`;
 }
 
 let inviteHandled = false;
@@ -172,7 +173,7 @@ function render() {
     view.expandedEntry = expandedEntry;
   }
   renderChrome();
-  main.innerHTML = inviteBanner() + pages[route()](view);
+  main.innerHTML = verifyBanner() + inviteBanner() + pages[route()](view) + installHint();
   timerSession = view.session;
   void keepAwake(Boolean(view.session) && route() === 'sesion');
 }
@@ -438,14 +439,14 @@ function start(title, items = []) {
 
 function accountDialog() {
   if (!user) {
-    openDialog('Cuenta y acceso', `<p>${tx('Usa Google para sincronizar tus entrenamientos entre dispositivos.')}</p><p class="small muted">${tx('Los registros del modo local quedan en este navegador.')}</p>
-      <div class="dialog-actions">${button('Idioma y perfil', 'profile', { variant: 'outline' })}${button('Continuar con Google', 'google')}</div>`);
+    openDialog('Cuenta y acceso', `<p>${tx('Entra con Google o con tu correo para sincronizar tus entrenamientos entre dispositivos.')}</p><p class="small muted">${tx('Los registros del modo local quedan en este navegador.')}</p>
+      <div class="dialog-actions">${installButton()}${button('Idioma y perfil', 'profile', { variant: 'outline' })}${button('Entrar', 'google')}</div>`);
     return;
   }
   const data = readLocal().records;
   const pending = Object.values(data).some(record => !record.data.deleted && !store.records[record.id]);
-  openDialog('Mi cuenta', `<div class="stack"><p><strong>${safe(user.displayName || t('Cuenta de Google'))}</strong></p><p class="small muted">${safe(user.email)}</p><p class="small muted">${tx(store.status().label)}</p></div>
-    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Invitar amigos', 'invite', { symbol: 'share' })}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Métricas de uso', 'usage-settings', { variant: 'outline' })}${accountFeatures?.admin ? button('Panel de uso', 'usage-dashboard', { variant: 'soft', symbol: 'trend' }) : ''}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
+  openDialog('Mi cuenta', `<div class="stack"><p><strong>${safe(user.displayName || user.email || t('Mi cuenta'))}</strong></p><p class="small muted">${safe(user.email)}</p><p class="small muted">${tx(store.status().label)}</p></div>
+    <div class="dialog-actions">${pending ? button('Copiar registros locales', 'import-local', { variant: 'soft' }) : ''}${button('Invitar amigos', 'invite', { symbol: 'share' })}${installButton()}${button('Idioma y perfil', 'profile', { variant: 'soft' })}${button('Métricas de uso', 'usage-settings', { variant: 'outline' })}${accountFeatures?.admin ? button('Panel de uso', 'usage-dashboard', { variant: 'soft', symbol: 'trend' }) : ''}${button('Cerrar sesión', 'logout', { variant: 'outline' })}</div>`);
 }
 
 async function readAccountFeatures(consent) {
@@ -526,6 +527,121 @@ function authMessage(error) {
     'auth/operation-not-allowed': 'Google todavía no está habilitado para esta app.',
     'auth/unauthorized-domain': 'Esta dirección aún debe autorizarse en Firebase.',
   }[error?.code] ?? 'No se pudo abrir Google. Inténtalo de nuevo con conexión.';
+}
+
+const EMAIL_ERRORS = {
+  'auth/email-already-in-use': 'Ya existe una cuenta con ese correo. Entra con tu contraseña o con Google.',
+  'auth/invalid-email': 'Revisa el correo: no parece válido.',
+  'auth/weak-password': 'Usa una contraseña de al menos 8 caracteres.',
+  'auth/missing-password': 'Escribe tu contraseña.',
+  'auth/invalid-credential': 'Correo o contraseña incorrectos.',
+  'auth/wrong-password': 'Correo o contraseña incorrectos.',
+  'auth/user-not-found': 'Correo o contraseña incorrectos.',
+  'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
+  'auth/network-request-failed': 'Conéctate a internet para continuar.',
+  'auth/operation-not-allowed': 'El acceso con correo todavía no está habilitado.',
+};
+const emailMessage = error => EMAIL_ERRORS[error?.code] ?? 'No se pudo completar. Intenta de nuevo.';
+
+// ---- "Use as an app": a quiet hint on Hoy (phones only) and a button in the account dialog.
+// Neither appears once Serie runs from the home screen.
+const INSTALL_HIDDEN = 'serie-install-hint-hidden';
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; });
+window.addEventListener('appinstalled', () => { installPrompt = null; render(); });
+
+const runningAsApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const phonePlatform = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ios'
+  : /Android/.test(navigator.userAgent) ? 'android' : 'other';
+
+function installButton() { return runningAsApp() ? '' : button('Usar como app', 'install-guide', { variant: 'outline', symbol: 'phone' }); }
+
+function installHint() {
+  if (route() !== 'hoy' || runningAsApp() || phonePlatform() === 'other') return '';
+  try { if (localStorage.getItem(INSTALL_HIDDEN)) return ''; } catch { /* storage unavailable */ }
+  return `<p class="install-hint">${icon('phone')}<button type="button" class="link-button" data-action="install-guide">${tx('Usa Serie como app, sin la barra del navegador')}</button><button type="button" class="link-button muted" data-action="install-hide">${tx('Ocultar')}</button></p>`;
+}
+
+// Drawn step-by-step screens (not photos) so they match each language.
+function installSteps(platform) {
+  const highlight = text => `<span class="mock-hl">${safe(text)}</span>`;
+  const shareIcon = '<svg viewBox="0 0 24 24" class="icon"><path d="M12 3v12m-4-8 4-4 4 4M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const addIcon = '<svg viewBox="0 0 24 24" class="icon"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  if (platform === 'android') {
+    return [
+      [t('Toca el menú ⋮ de Chrome, arriba a la derecha.'), `<div class="mock mock-top"><span class="mock-url">leoledesma4646.github.io</span><span class="mock-hl mock-btn">⋮</span></div>`],
+      [t('Elige «{label}».', { label: t('Instalar app') }), `<div class="mock mock-menu"><span>${tx('Nueva pestaña')}</span><span>${tx('Historial')}</span>${highlight(t('Instalar app'))}<span>${tx('Compartir')}</span></div>`],
+      [t('Confirma con «{label}».', { label: t('Instalar') }), `<div class="mock mock-sheet"><img src="./assets/serie-icono-192.png" alt="" width="44" height="44"><strong>Serie</strong><div class="mock-row"><span>${tx('Cancelar')}</span>${highlight(t('Instalar'))}</div></div>`],
+      [t('Abre Serie desde el ícono, como cualquier app.'), `<div class="mock mock-home"><i></i><i></i><img src="./assets/serie-icono-192.png" alt="" class="mock-hl-ring"><i></i></div>`],
+    ];
+  }
+  return [
+    [t('En Safari, toca el botón Compartir. Si no lo ves, toca primero ··· junto a la dirección.'), `<div class="mock mock-bar"><span>‹</span><span>›</span><span class="mock-hl mock-btn">${shareIcon}</span><span>☐</span><span>⧉</span></div>`],
+    [t('Desliza hacia abajo y toca «{label}».', { label: t('Agregar a pantalla de inicio') }), `<div class="mock mock-menu"><span>${tx('Copiar')}</span><span>${tx('Agregar a favoritos')}</span><span class="mock-hl">${addIcon}${tx('Agregar a pantalla de inicio')}</span></div>`],
+    [t('Deja activado «{label}» y toca «{add}».', { label: t('Abrir como app web'), add: t('Agregar') }), `<div class="mock mock-sheet"><img src="./assets/serie-icono-192.png" alt="" width="44" height="44"><strong>Serie</strong><div class="mock-row"><span>${tx('Abrir como app web')}</span><span class="mock-toggle"></span></div><div class="mock-row"><span>${tx('Cancelar')}</span>${highlight(t('Agregar'))}</div></div>`],
+    [t('Abre Serie desde el ícono de tu pantalla de inicio. Ya no verás la barra del navegador.'), `<div class="mock mock-home"><i></i><i></i><img src="./assets/serie-icono-192.png" alt="" class="mock-hl-ring"><i></i></div>`],
+  ];
+}
+
+function installGuide(platform = phonePlatform() === 'other' ? 'ios' : phonePlatform()) {
+  const direct = platform === 'android' && installPrompt;
+  openDialog('Usar Serie como app', `<p class="muted">${tx('Se abre a pantalla completa, desde su propio ícono y más rápido. Es gratis y casi no ocupa espacio.')}</p>
+    <div class="segmented install-tabs" role="tablist">${[['ios', 'iPhone'], ['android', 'Android']].map(([id, label]) => `<button type="button" role="tab" data-action="install-guide" data-platform="${id}" aria-selected="${id === platform}">${label}</button>`).join('')}</div>
+    ${direct ? `<div class="install-direct">${button('Instalar ahora', 'install-now', { symbol: 'plus' })}</div>` : ''}
+    ${phonePlatform() === 'other' ? `<p class="small muted">${tx('Abre esta página en tu celular para instalarla.')}</p>` : ''}
+    <ol class="install-steps">${installSteps(platform).map(([text, mock], index) => `<li><div class="install-text"><b>${index + 1}</b><span>${safe(text)}</span></div>${mock}</li>`).join('')}</ol>`);
+}
+
+// One place to sign in: Google first (one tap), then email and password.
+function signInDialog(mode = 'login') {
+  const signup = mode === 'signup';
+  openDialog(signup ? 'Crear cuenta' : 'Entrar a Serie', `<p class="small muted">${tx('Tus entrenamientos se guardan en tu cuenta y se sincronizan entre dispositivos.')}</p>
+    <button type="button" class="btn outline google-btn" data-action="google-login">${googleMark}${tx('Continuar con Google')}</button>
+    <p class="auth-divider"><span>${tx('o con tu correo')}</span></p>
+    ${signup ? field('Nombre', 'name', '', 'autocomplete="name" maxlength="40" required') : ''}
+    ${field('Correo electrónico', 'email', '', 'type="email" autocomplete="email" inputmode="email" required')}
+    ${field('Contraseña', 'password', '', `type="password" minlength="8" maxlength="128" autocomplete="${signup ? 'new-password' : 'current-password'}" required`)}
+    ${signup ? `<p class="small muted">${tx('Te enviaremos un correo para confirmar tu dirección.')}</p>` : button('¿Olvidaste tu contraseña?', 'password-reset', { variant: 'subtle' })}
+    <div class="dialog-actions">${submitButton(signup ? 'Crear cuenta' : 'Entrar')}</div>
+    <p class="auth-switch">${tx(signup ? '¿Ya tienes cuenta?' : '¿No tienes cuenta?')} ${button(signup ? 'Entrar' : 'Crear cuenta', 'auth-mode', { variant: 'subtle', attrs: `data-mode="${signup ? 'login' : 'signup'}"` })}</p>`, 'email-auth', `data-mode="${mode}"`);
+}
+
+const googleMark = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.2c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2-1.9 3.3-4.7 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.2-2.7l-3.5-2.7c-1 .7-2.2 1-3.7 1-2.9 0-5.3-1.9-6.2-4.5H2.2v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.2a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.1-3.1A11 11 0 0 0 2.2 7.1l3.6 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
+
+async function submitEmailAuth(form, values) {
+  if (!firebase) return formError('Conéctate a internet para continuar.');
+  const email = String(values.get('email') ?? '').trim();
+  const password = String(values.get('password') ?? '');
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    if (form.dataset.mode === 'signup') {
+      await firebase.signUpWithEmail(String(values.get('name') ?? '').trim().slice(0, 40), email, password, currentLocale());
+      dialog.close();
+      notice(t('Te enviamos un correo a {email}. Ábrelo para confirmar tu cuenta.', { email }));
+    } else {
+      await firebase.signInWithEmail(email, password);
+      dialog.close();
+    }
+  } catch (error) { formError(emailMessage(error)); }
+  finally { button.disabled = false; }
+}
+
+// Accounts created with email can't sync until the address is confirmed.
+function verifyBanner() {
+  if (!unverified) return '';
+  return `<section class="panel invite-banner verify-banner"><div><strong>${tx('Confirma tu correo')}</strong>
+    <p class="small muted">${tx('Te enviamos un enlace a {email}. Ábrelo y vuelve aquí para empezar a guardar en tu cuenta.', { email: unverified.email })}</p></div>
+    <div class="actions">${button('Ya lo confirmé', 'verify-check')}${button('Reenviar correo', 'verify-resend', { variant: 'outline' })}${button('Usar otra cuenta', 'logout', { variant: 'subtle' })}</div></section>`;
+}
+
+async function checkVerification(quiet = false) {
+  if (!unverified || !firebase) return;
+  try {
+    const account = await firebase.refreshVerification();
+    if (account?.emailVerified) { applyUser(account); notice('¡Correo confirmado! Ya puedes usar tu cuenta.'); }
+    else if (!quiet) notice('Todavía no vemos la confirmación. Abre el enlace del correo y vuelve a intentarlo.');
+  } catch { if (!quiet) notice('No se pudo completar. Intenta de nuevo.'); }
 }
 
 let signingIn = false;
@@ -1056,7 +1172,29 @@ const actions = {
   account: accountDialog,
   'usage-settings': usageSettingsDialog,
   'usage-dashboard'({ days }) { return usageDashboardDialog(days === '30' ? 30 : 7); },
-  google: signIn,
+  google() { signInDialog('login'); },
+  'google-login': signIn,
+  'auth-mode'({ mode }) { signInDialog(mode); },
+  'install-guide'({ platform }) { installGuide(platform || undefined); },
+  'install-hide'() { try { localStorage.setItem(INSTALL_HIDDEN, 'yes'); } catch { /* storage unavailable */ } render(); notice('Puedes encontrarlo después en Mi cuenta → Usar como app.'); },
+  async 'install-now'() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const choice = await installPrompt.userChoice.catch(() => null);
+    installPrompt = null;
+    if (choice?.outcome === 'accepted') { dialog.close(); notice('¡Listo! Abre Serie desde su ícono.'); }
+  },
+  async 'password-reset'() {
+    const email = dialog.querySelector('[name="email"]')?.value.trim();
+    if (!email) return formError('Escribe tu correo y vuelve a tocar «¿Olvidaste tu contraseña?».');
+    try { await firebase.resetPassword(email, currentLocale()); formError(''); notice(t('Si existe una cuenta con {email}, te enviamos un enlace para cambiar la contraseña.', { email })); }
+    catch (error) { formError(emailMessage(error)); }
+  },
+  'verify-check'() { void checkVerification(); },
+  async 'verify-resend'() {
+    try { await firebase.resendVerification(currentLocale()); notice(t('Te enviamos otro correo a {email}.', { email: unverified?.email ?? '' })); }
+    catch (error) { notice(emailMessage(error)); }
+  },
   async logout() {
     try { await firebase.logout(); dialog.close(); notice('Cerraste tu sesión de Google.'); }
     catch (error) { notice(authMessage(error)); }
@@ -1725,6 +1863,7 @@ document.addEventListener('submit', event => {
     const broken = Array.from({ length: INTRO_STEPS }, (_, step) => step).find(step => !validIntroStep(form, step) && (introGo(step - introStep), true));
     if (broken !== undefined) { validIntroStep(form, broken); return; }
   }
+  if (form.dataset.form === 'email-auth') { void submitEmailAuth(form, values); return; }
   if (form.dataset.form === 'public-profile') { void savePublicProfile(form, values); return; }
   if (form.dataset.form === 'publish-routine') { void publishRoutineForm(form, values); return; }
   if (form.dataset.form === 'report') { void sendReport(form, values); return; }
@@ -1818,7 +1957,7 @@ window.addEventListener('focus', tickUsage);
 window.addEventListener('blur', tickUsage);
 document.addEventListener('visibilitychange', tickUsage);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { void keepAwake(Boolean(timerSession) && route() === 'sesion'); tickTimer(); }
+  if (document.visibilityState === 'visible') { void keepAwake(Boolean(timerSession) && route() === 'sesion'); tickTimer(); void checkVerification(true); }
 });
 setInterval(tickTimer, 1000);
 for (const event of ['pointerdown', 'keydown', 'wheel']) {
@@ -1835,9 +1974,22 @@ async function initializeAuth() {
   try {
     firebase = await import('./firebase.mjs');
     void loadInvite().catch(() => {});
-    firebase.observeUser(current => {
-      authPhase = 'ready';
-      if (current?.uid === user?.uid) { renderChrome(); introduceIfNeeded(); routeLoaders(); return; }
+    firebase.observeUser(applyUser, error => { authPhase = 'unavailable'; renderChrome(); notice(authMessage(error)); });
+  } catch {
+    authPhase = 'unavailable';
+    renderChrome();
+    introduceIfNeeded();
+  }
+}
+
+// Google accounts are verified by Google; email accounts wait until the address is confirmed.
+function applyUser(current) {
+  authPhase = 'ready';
+  const pending = current && !current.emailVerified && !current.providerData.some(item => item.providerId === 'google.com');
+  unverified = pending ? current : null;
+  current = pending ? null : current;
+  {
+      if (current?.uid === user?.uid) { render(); introduceIfNeeded(); routeLoaders(); return; }
       store.close();
       user = current;
       accountFeatures = undefined;
@@ -1869,11 +2021,6 @@ async function initializeAuth() {
       routeLoaders();
       if (user) setTimeout(() => { void checkMilestones(); void syncFriends(); }, 5000);
       if (!user) introduceIfNeeded();
-    }, error => { authPhase = 'unavailable'; renderChrome(); notice(authMessage(error)); });
-  } catch {
-    authPhase = 'unavailable';
-    renderChrome();
-    introduceIfNeeded();
   }
 }
 
