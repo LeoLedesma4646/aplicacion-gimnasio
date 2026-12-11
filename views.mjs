@@ -862,13 +862,32 @@ export function checks(name, options, values, filter = Object.keys(options)) {
   return `<div class="choices">${filter.map(value => `<label><input type="checkbox" name="${name}" value="${safe(value)}"${mark(values.includes(value))}>${safe(t(options[value]))}</label>`).join('')}</div>`;
 }
 
+// Exercise lists are grouped by the main muscle group, so scrolling works like a catalog.
+// Each exercise goes to the group of its first primary muscle.
+const EXERCISE_GROUPS = [
+  ['chest', 'Pecho', ['chest']],
+  ['back', 'Espalda', ['back', 'traps', 'lumbar']],
+  ['shoulders', 'Hombros', ['shoulders']],
+  ['arms', 'Brazos', ['biceps', 'triceps', 'forearms']],
+  ['legs', 'Piernas', ['quads', 'hamstrings', 'adductors', 'abductors', 'calves']],
+  ['glutes', 'Glúteos', ['glutes']],
+  ['core', 'Core', ['abs', 'obliques']],
+];
+const groupOf = exercise => EXERCISE_GROUPS.find(([, , muscles]) => muscles.includes(exercise.primary[0]))?.[0] ?? 'core';
+
 export function exerciseChoices(values = [], buttonMode = false) {
-  return `<label class="field">${safe(t('Buscar ejercicio'))}<input id="exercise-search" type="search" autocomplete="off"></label>
-  <div class="catalog" aria-label="${tx('Ejercicios')}">${Object.values(EXERCISES).map(exercise => {
-    const attrs = `data-search="${safe(`${exercise.name} ${t(exercise.name)} ${EQUIPMENT[exercise.equipment]} ${t(EQUIPMENT[exercise.equipment])}`)}"`;
+  const item = exercise => {
+    const muscles = exercise.primary.map(id => `${MUSCLES[id] ?? ''} ${t(MUSCLES[id] ?? '')}`).join(' ');
+    const attrs = `data-search="${safe(`${exercise.name} ${t(exercise.name)} ${EQUIPMENT[exercise.equipment]} ${t(EQUIPMENT[exercise.equipment])} ${muscles}`)}"`;
     return buttonMode ? `<button class="btn outline" type="button" data-action="${buttonMode === 'quick' ? 'quick-pick' : 'exercise-pick'}" data-id="${exercise.id}" ${attrs}><span>${safe(t(exercise.name))}<br><small class="muted">${safe(t(EQUIPMENT[exercise.equipment]))}</small></span>${icon('plus')}</button>`
       : `<label class="checkbox" ${attrs}><input name="exercises" value="${exercise.id}" type="checkbox"${mark(values.includes(exercise.id))}><span>${safe(t(exercise.name))}</span></label>`;
-  }).join('')}</div>`;
+  };
+  const all = Object.values(EXERCISES);
+  const groups = EXERCISE_GROUPS.map(([id, label]) => [id, label, all.filter(exercise => groupOf(exercise) === id)]).filter(([, , items]) => items.length);
+  return `<label class="field">${safe(t('Buscar ejercicio'))}<input id="exercise-search" type="search" autocomplete="off" placeholder="${tx('Nombre, músculo o equipo')}"></label>
+  <div class="catalog-jump" role="group" aria-label="${tx('Ir a un grupo muscular')}">${groups.map(([id, label]) => `<button type="button" class="filter-chip" data-action="catalog-jump" data-group="${id}">${tx(label)}</button>`).join('')}</div>
+  <div class="catalog" aria-label="${tx('Ejercicios')}">${groups.map(([id, label, items]) => `<section class="catalog-group" data-group="${id}"><h3 class="catalog-heading">${tx(label)}</h3>${items.map(item).join('')}</section>`).join('')}
+    <p class="empty catalog-empty" hidden>${tx('No encontramos ejercicios con ese nombre.')}</p></div>`;
 }
 
 // The user's own sports (from the welcome survey and plan) come first, then the rest.

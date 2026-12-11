@@ -400,7 +400,13 @@ dialog::backdrop { background: #24372d61; }
 input[type="checkbox"] { accent-color: var(--accent); }
 fieldset { border: 1px solid var(--line); padding: 10px; border-radius: 10px; min-width: 0; }
 legend { padding: 0 4px; color: var(--muted); font-size: .84rem; font-weight: 650; }
-.catalog { max-height: min(52vh, 365px); overflow-y: auto; border-top: 1px solid var(--line); }
+.catalog { position: relative; max-height: min(52vh, 365px); overflow-y: auto; border-top: 1px solid var(--line); }
+.catalog-heading { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 2px 6px; background: var(--paper); color: var(--muted); font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--line); }
+.catalog-group + .catalog-group .catalog-heading { margin-top: 6px; }
+.catalog-jump { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; }
+.catalog-jump::-webkit-scrollbar { display: none; }
+.catalog-jump .filter-chip { flex: 0 0 auto; }
+.catalog-empty { padding: 14px 2px; }
 .catalog button { width: 100%; justify-content: space-between; text-align: left; border-radius: 0; border-width: 0 0 1px; padding-block: 10px; }
 .catalog .checkbox { display: flex; margin: 5px 0; }
 .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

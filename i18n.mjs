@@ -594,6 +594,16 @@ const rows = {
   'Enter para enviar · Shift+Enter para otra línea': ['Enter to send · Shift+Enter for a new line', 'Enter 发送 · Shift+Enter 换行', 'भेजने के लिए Enter · नई पंक्ति के लिए Shift+Enter', 'Enter للإرسال · Shift+Enter لسطر جديد', 'Entrée pour envoyer · Maj+Entrée pour aller à la ligne', 'পাঠাতে Enter · নতুন লাইনে Shift+Enter', 'Enter para enviar · Shift+Enter para nova linha', 'Enter untuk kirim · Shift+Enter untuk baris baru', 'بھیجنے کے لیے Enter · نئی لائن کے لیے Shift+Enter'],
   'Ánimos recibidos: {n}': ['Cheers received: {n}', '收到的加油：{n}', 'मिले हौसले: {n}', 'التشجيعات المستلمة: {n}', 'Encouragements reçus : {n}', 'পাওয়া উৎসাহ: {n}', 'Ânimos recebidos: {n}', 'Semangat diterima: {n}', 'ملنے والی حوصلہ افزائی: {n}'],
   'Solo aparecen quienes crearon su perfil en Comunidad. Envíale tu invitación para seguirse.': ['Only people who created a Community profile appear here. Send them your invite to follow each other.', '只有创建了社区资料的人才会出现。发送邀请，互相关注吧。', 'यहाँ सिर्फ़ वे दिखते हैं जिन्होंने कम्युनिटी प्रोफ़ाइल बनाई है। एक-दूसरे को फ़ॉलो करने के लिए उन्हें न्योता भेजें।', 'لا يظهر هنا إلا من أنشأ ملفًا في المجتمع. أرسل له دعوتك لتتابعا بعضكما.', 'Seules les personnes ayant créé un profil Communauté apparaissent. Envoie-leur ton invitation pour vous suivre.', 'শুধু যারা কমিউনিটি প্রোফাইল বানিয়েছে তারাই দেখা যায়। একে অপরকে অনুসরণ করতে আমন্ত্রণ পাঠাও।', 'Só aparece quem criou um perfil na Comunidade. Envie seu convite para vocês se seguirem.', 'Hanya yang sudah membuat profil Komunitas yang muncul. Kirim undanganmu agar saling mengikuti.', 'یہاں صرف وہ لوگ نظر آتے ہیں جنہوں نے کمیونٹی پروفائل بنائی ہے۔ ایک دوسرے کو فالو کرنے کے لیے دعوت بھیجیں۔'],
+
+  'Pecho': ['Chest', '胸部', 'छाती', 'الصدر', 'Pectoraux', 'বুক', 'Peito', 'Dada', 'سینہ'],
+  'Hombros': ['Shoulders', '肩部', 'कंधे', 'الأكتاف', 'Épaules', 'কাঁধ', 'Ombros', 'Bahu', 'کندھے'],
+  'Brazos': ['Arms', '手臂', 'बाँहें', 'الذراعان', 'Bras', 'বাহু', 'Braços', 'Lengan', 'بازو'],
+  'Piernas': ['Legs', '腿部', 'पैर', 'الساقان', 'Jambes', 'পা', 'Pernas', 'Kaki', 'ٹانگیں'],
+  'Glúteos': ['Glutes', '臀部', 'ग्लूट्स', 'الألوية', 'Fessiers', 'নিতম্ব', 'Glúteos', 'Bokong', 'کولہے'],
+  'Core': ['Core', '核心', 'कोर', 'الجذع', 'Gainage', 'কোর', 'Core', 'Inti tubuh', 'کور'],
+  'Nombre, músculo o equipo': ['Name, muscle or equipment', '名称、肌肉或器械', 'नाम, मांसपेशी या उपकरण', 'الاسم أو العضلة أو الأداة', 'Nom, muscle ou matériel', 'নাম, পেশি বা সরঞ্জাম', 'Nome, músculo ou equipamento', 'Nama, otot, atau alat', 'نام، پٹھا یا سامان'],
+  'Ir a un grupo muscular': ['Go to a muscle group', '跳到肌群', 'मांसपेशी समूह पर जाएँ', 'انتقل إلى مجموعة عضلية', 'Aller à un groupe musculaire', 'পেশি গোষ্ঠীতে যাও', 'Ir para um grupo muscular', 'Ke kelompok otot', 'پٹھوں کے گروپ پر جائیں'],
+  'No encontramos ejercicios con ese nombre.': ['No exercises match that name.', '没有找到这个名称的动作。', 'इस नाम का कोई व्यायाम नहीं मिला।', 'لا توجد تمارين بهذا الاسم.', 'Aucun exercice ne correspond à ce nom.', 'এই নামে কোনো ব্যায়াম পাওয়া যায়নি।', 'Não encontramos exercícios com esse nome.', 'Tidak ada latihan dengan nama itu.', 'اس نام کی کوئی ورزش نہیں ملی۔'],
 };
 
 const codes = Object.keys(LANGUAGES);

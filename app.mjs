@@ -113,6 +113,25 @@ async function processInvite() {
   } catch { inviteHandled = false; }
 }
 
+// Every account gets a Community profile, private by default: people can find you by name, but
+// only those you accept see your posts. Created once, from the account's name.
+let profileCheck = null;
+function ensureCommunityProfile() {
+  if (!user || !firebase) return Promise.resolve(null);
+  const uid = user.uid;
+  profileCheck ??= (async () => {
+    try {
+      const existing = await firebase.getProfile();
+      if (existing) return existing;
+      const name = (firebase.currentName() || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      if (name.length < 2) return null;
+      await firebase.saveProfile({ name, bio: '', sports: [], private: true });
+      return await firebase.getProfile();
+    } catch { profileCheck = null; return null; }
+  })();
+  return profileCheck.then(profile => (user?.uid === uid ? profile : null));
+}
+
 // The inviter's app follows back everyone who joined with their link, so both end up as friends.
 async function syncFriends() {
   if (!user || !firebase) return;
@@ -138,7 +157,7 @@ function inviteMessage(style = 'amigo') { return t(INVITE_STYLES[style]?.[1] ?? 
 async function inviteDialog() {
   if (!user || !firebase) return notice('Entra con Google para usar la Comunidad.');
   const url = `${location.origin}${location.pathname}?ref=${user.uid}#hoy`;
-  if (community.profile === undefined) community.profile = await firebase.getProfile().catch(() => null);
+  if (!community.profile) community.profile = await ensureCommunityProfile();
   openDialog('Invitar amigos', `<p>${tx('Invita a tus amigos a Serie. Quien se una con tu enlace y tú quedarán como amigos: se seguirán mutuamente y verán sus entrenamientos.')}</p>
     <div class="chip-filters invite-styles" role="group" aria-label="${tx('Estilo del mensaje')}">${Object.entries(INVITE_STYLES).map(([id, [label]], index) => `<button type="button" class="filter-chip" data-action="invite-style" data-style="${id}" aria-pressed="${index === 0}">${tx(label)}</button>`).join('')}</div>
     <label class="field">${tx('Mensaje de invitación')}<textarea id="invite-text" rows="4" maxlength="400">${safe(inviteMessage())}</textarea></label>
@@ -216,7 +235,7 @@ function loadCommunity(force = false) {
   if (!firebase || community.loading || !force && community.loadedAt && Date.now() - community.loadedAt < 60000) return;
   if (!user) return communityTask(async () => { community.routines = await firebase.publicRoutines(); community.loadedAt = Date.now(); });
   return communityTask(async () => {
-    const [profile, follows, blocks, admin, requests] = await Promise.all([firebase.getProfile(), firebase.following(), firebase.blocked(), firebase.isAdmin().catch(() => false), firebase.myRequests().catch(() => ({ sent: [], received: [] }))]);
+    const [profile, follows, blocks, admin, requests] = await Promise.all([ensureCommunityProfile(), firebase.following(), firebase.blocked(), firebase.isAdmin().catch(() => false), firebase.myRequests().catch(() => ({ sent: [], received: [] }))]);
     Object.assign(community, { profile, following: new Set(follows), blocked: new Set(blocks), admin, requested: new Set(requests.sent), requests: requests.received });
     if (profile && !localStorage.getItem('serie-posts-audience')) void firebase.migratePosts().then(() => localStorage.setItem('serie-posts-audience', '1'), () => {});
     community.loadedAt = Date.now();
@@ -273,7 +292,7 @@ function routeLoaders() {
 
 async function ensureProfile(next) {
   if (!user || !firebase) { notice('Entra con Google para usar la Comunidad.'); return false; }
-  if (community.profile === undefined) community.profile = await firebase.getProfile().catch(() => null);
+  if (!community.profile) community.profile = await ensureCommunityProfile();
   if (community.profile) return true;
   publicProfileDialog(next);
   return false;
@@ -287,8 +306,8 @@ function publicProfileDialog(next = '') {
     <label class="field">${tx('Sobre ti (opcional)')}<textarea name="bio" maxlength="160" rows="2">${safe(profile?.bio ?? '')}</textarea></label>
     <fieldset><legend>${tx('Deportes')}</legend><div class="choices">${SPORT_TAGS.map(tag => `<label><input type="checkbox" name="sports" value="${tag}"${profile?.sports?.includes(tag) ? ' checked' : ''}>${tx(ROUTINE_TAGS[tag])}</label>`).join('')}</div></fieldset>
     <fieldset><legend>${tx('¿Quién puede seguirte?')}</legend><div class="choices stacked">
-      <label><input type="radio" name="privacy" value="public"${profile?.private ? '' : ' checked'}><span><strong>${tx('Perfil público')}</strong><small>${tx('Cualquiera puede seguirte y ver tus entrenamientos publicados.')}</small></span></label>
-      <label><input type="radio" name="privacy" value="private"${profile?.private ? ' checked' : ''}><span><strong>${tx('Perfil privado')}</strong><small>${tx('Tú apruebas cada solicitud. Lo que publiques desde ahora solo lo verán tus seguidores.')}</small></span></label></div></fieldset>
+      <label><input type="radio" name="privacy" value="public"${profile && !profile.private ? ' checked' : ''}><span><strong>${tx('Perfil público')}</strong><small>${tx('Cualquiera puede seguirte y ver tus entrenamientos publicados.')}</small></span></label>
+      <label><input type="radio" name="privacy" value="private"${!profile || profile.private ? ' checked' : ''}><span><strong>${tx('Perfil privado')}</strong><small>${tx('Tú apruebas cada solicitud. Lo que publiques desde ahora solo lo verán tus seguidores.')}</small></span></label></div></fieldset>
     <p class="small muted">${tx('Otras personas de Serie verán tu nombre, tus deportes y lo que decidas publicar. Tu historial, pesos y medidas siguen siendo privados.')}</p>
     <div class="dialog-actions">${submitButton(profile ? 'Guardar cambios' : 'Crear perfil')}</div>`, 'public-profile', `data-next="${safe(next)}"`);
 }
@@ -1482,6 +1501,13 @@ const actions = {
   profile: profileDialog,
   measure({ id }) { measurementDialog(id); },
   'quick-search'() { openDialog('Buscar ejercicio', exerciseChoices([], 'quick')); },
+  'catalog-jump'({ group }, control) {
+    const list = control.closest('#dialog, form, body').querySelector('.catalog');
+    const target = list?.querySelector(`.catalog-group[data-group="${group}"]`);
+    if (!list || !target) return;
+    list.scrollTo({ top: target.offsetTop, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    for (const chip of control.parentElement.children) chip.setAttribute('aria-pressed', String(chip === control));
+  },
   'quick-pick'({ id }) {
     if (!Object.hasOwn(EXERCISES, id)) return;
     const pickingInDialog = dialog.open;
@@ -2116,6 +2142,12 @@ document.addEventListener('input', event => {
   if (event.target.id === 'exercise-search') {
     const needle = searchable(event.target.value.trim());
     for (const control of dialog.querySelectorAll('[data-search]')) control.hidden = !searchable(control.dataset.search).includes(needle);
+    // Groups with no match disappear, and so do the shortcuts to them.
+    const groups = [...dialog.querySelectorAll('.catalog-group')];
+    for (const group of groups) group.hidden = !group.querySelector('[data-search]:not([hidden])');
+    for (const chip of dialog.querySelectorAll('[data-action="catalog-jump"]')) chip.hidden = dialog.querySelector(`.catalog-group[data-group="${chip.dataset.group}"]`)?.hidden ?? true;
+    const empty = dialog.querySelector('.catalog-empty');
+    if (empty) empty.hidden = groups.some(group => !group.hidden);
   }
   const form = event.target.closest('.set-form');
   if (form) {
@@ -2185,9 +2217,11 @@ function applyUser(current) {
       featuresRevision += 1;
       usage.reset(performance.now());
       if (dialog.querySelector('.usage-dashboard, .exercise-history-list, .past-workout, [data-form="import-routines"], [data-form="garmin-key"], [data-form="usage-settings"]')) dialog.close();
+      profileCheck = null;
       if (user) {
         void readAccountFeatures().catch(() => {});
         void firebase.registerUsageAccount(user.uid).catch(() => {});
+        void ensureCommunityProfile();
       }
       store = createStore({ userId: user?.uid, transport: user ? firebase.recordsFor(user.uid) : undefined, change: storeChanged });
       expandedEntry = '';
