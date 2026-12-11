@@ -88,7 +88,7 @@ async function loadInvite() {
 function inviteBanner() {
   if (!invite || user || !['hoy', 'comunidad'].includes(route())) return '';
   const who = invite.name || t('Alguien');
-  const detail = invite.name ? tx('Entra con Google para empezar y seguir a {name} en la Comunidad.', { name: who }) : tx('Entra con Google para empezar. Seguirás automáticamente a quien te invitó.');
+  const detail = invite.name ? tx('Entra con Google y quedarán como amigos en Serie: verán sus rutinas y entrenamientos y podrán darse fuerza.', { name: who }) : tx('Entra con Google y quedarás como amigo de quien te invitó.');
   return `<section class="panel invite-banner"><div><strong>${tx('{name} te invitó a Serie', { name: who })}</strong>
     <p class="small muted">${detail}</p></div>${button('Entrar con Google', 'google')}</section>`;
 }
@@ -104,20 +104,39 @@ async function processInvite() {
     if (pendingInvite !== user.uid) {
       const name = invite?.name || (await firebase.inviterProfile(pendingInvite)).name;
       community.following.add(pendingInvite);
-      notice(name ? t('Ahora sigues a {name}.', { name }) : 'Ahora sigues a esta persona.');
+      notice(name ? t('¡Listo! Ahora tú y {name} son amigos en Serie.', { name }) : 'Ahora sigues a esta persona.');
     }
   } catch { inviteHandled = false; }
+}
+
+// The inviter's app follows back everyone who joined with their link, so both end up as friends.
+async function syncFriends() {
+  if (!user || !firebase) return;
+  try {
+    const known = community.loadedAt ? community.following : new Set(await firebase.following());
+    for (const person of await firebase.followBackInvitees(known)) {
+      community.following.add(person.uid);
+      notice(person.name ? t('{name} se unió con tu invitación. Ahora son amigos en Serie.', { name: person.name }) : 'Alguien se unió con tu invitación. Ahora son amigos en Serie.');
+    }
+  } catch { /* retried next time */ }
+}
+
+function inviteMessage() {
+  const name = community.profile?.name || user?.displayName?.split(' ')[0] || '';
+  return name ? t('¡Hola! Soy {name} y entreno con Serie. Únete con mi enlace y seremos amigos en la app: veremos nuestras rutinas y entrenamientos y nos daremos fuerza. 💪', { name })
+    : t('¡Hola! Entreno con Serie. Únete con mi enlace y seremos amigos en la app: veremos nuestras rutinas y entrenamientos y nos daremos fuerza. 💪');
 }
 
 async function inviteDialog() {
   if (!user || !firebase) return notice('Entra con Google para usar la Comunidad.');
   const url = `${location.origin}${location.pathname}?ref=${user.uid}#hoy`;
   if (community.profile === undefined) community.profile = await firebase.getProfile().catch(() => null);
-  openDialog('Invitar amigos', `<p>${tx('Comparte tu enlace. Quienes se unan a Serie con él te seguirán automáticamente.')}</p>
+  openDialog('Invitar amigos', `<p>${tx('Invita a tus amigos a Serie. Quien se una con tu enlace y tú quedarán como amigos: se seguirán mutuamente y verán sus entrenamientos.')}</p>
+    <label class="field">${tx('Mensaje de invitación')}<textarea id="invite-text" rows="4" maxlength="400">${safe(inviteMessage())}</textarea></label>
     <label class="field">${tx('Tu enlace de invitación')}<input id="share-url" readonly value="${safe(url)}"></label>
     <p class="invite-count" aria-live="polite">${tx('Cargando…')}</p>
     ${community.profile ? '' : `<p class="small muted">${tx('Crea tu perfil público para que quienes invites te encuentren con tu nombre.')}</p>`}
-    <div class="dialog-actions">${community.profile ? '' : button('Crear perfil', 'profile-public', { variant: 'outline', symbol: 'user' })}${button('Copiar enlace', 'invite-copy', { variant: 'outline' })}${navigator.share ? button('Compartir', 'invite-share', { symbol: 'share' }) : ''}</div>`);
+    <div class="dialog-actions">${community.profile ? '' : button('Crear perfil', 'profile-public', { variant: 'outline', symbol: 'user' })}${button('Copiar invitación', 'invite-copy', { variant: 'outline' })}${navigator.share ? button('Compartir', 'invite-share', { symbol: 'share' }) : ''}</div>`);
   try {
     const total = await firebase.referralCount();
     const area = dialog.querySelector('.invite-count');
@@ -187,6 +206,8 @@ function loadCommunity(force = false) {
   return communityTask(async () => {
     const [profile, follows, blocks, admin] = await Promise.all([firebase.getProfile(), firebase.following(), firebase.blocked(), firebase.isAdmin().catch(() => false)]);
     Object.assign(community, { profile, following: new Set(follows), blocked: new Set(blocks), admin });
+    community.loadedAt = Date.now();
+    await syncFriends();
     await loadCommunityTab();
     community.loadedAt = Date.now();
     void checkMilestones();
@@ -1022,12 +1043,15 @@ const actions = {
   'dialog-close'() { dialog.close(); },
   invite() { void inviteDialog(); },
   async 'invite-copy'() {
-    const input = dialog.querySelector('#share-url');
-    try { await navigator.clipboard.writeText(input.value); notice('Enlace copiado.'); } catch { input?.select(); notice('Copia el enlace seleccionado.'); }
+    const text = dialog.querySelector('#invite-text')?.value.trim() ?? '';
+    const url = dialog.querySelector('#share-url')?.value ?? '';
+    try { await navigator.clipboard.writeText(`${text}\n${url}`); notice('Invitación copiada. Pégala en WhatsApp o donde quieras.'); }
+    catch { dialog.querySelector('#share-url')?.select(); notice('Copia el enlace seleccionado.'); }
   },
   async 'invite-share'() {
+    const text = dialog.querySelector('#invite-text')?.value.trim() ?? '';
     const url = dialog.querySelector('#share-url')?.value;
-    try { await navigator.share({ title: 'Serie', text: t('Entrena conmigo en Serie. Únete con mi enlace y sígueme:'), url }); } catch { /* cancelled */ }
+    try { await navigator.share({ title: t('Únete a Serie'), text, url }); } catch { /* cancelled */ }
   },
   'streak-goal'({ goal }) {
     if (!STREAK_GOALS.includes(Number(goal))) return;
@@ -1789,7 +1813,7 @@ async function initializeAuth() {
       render();
       store.start();
       routeLoaders();
-      if (user) setTimeout(() => void checkMilestones(), 5000);
+      if (user) setTimeout(() => { void checkMilestones(); void syncFriends(); }, 5000);
       if (!user) introduceIfNeeded();
     }, error => { authPhase = 'unavailable'; renderChrome(); notice(authMessage(error)); });
   } catch {

@@ -303,21 +303,34 @@ export async function inviterProfile(uid) {
   return item?.exists() ? { uid, name: item.data().name } : { uid, name: '' };
 }
 
+// Joining with a link makes both people friends: the invitee follows now, and the inviter's app
+// follows back the next time it opens (see followBackInvitees). Only new accounts count as joins.
 export async function acceptInvite(inviter, isNew) {
   const uid = me();
   if (inviter === uid) return;
   await setFollow(inviter, true);
-  if (!isNew) return;
   const ref = doc(db, 'referrals', `${inviter}_${uid}`);
   await runTransaction(db, async transaction => {
     if ((await transaction.get(ref)).exists()) return;
-    transaction.set(ref, { inviter, invitee: uid, at: serverTimestamp() });
+    transaction.set(ref, { inviter, invitee: uid, isNew, at: serverTimestamp() });
   });
 }
 
 export async function referralCount() {
-  const result = await getCountFromServer(query(collection(db, 'referrals'), where('inviter', '==', me())));
+  const result = await getCountFromServer(query(collection(db, 'referrals'), where('inviter', '==', me()), where('isNew', '==', true)));
   return result.data().count;
+}
+
+export async function followBackInvitees(alreadyFollowing) {
+  const found = await getDocsFromServer(query(collection(db, 'referrals'), where('inviter', '==', me())));
+  const added = [];
+  for (const item of found.docs) {
+    const invitee = item.data().invitee;
+    if (alreadyFollowing.has(invitee)) continue;
+    await setFollow(invitee, true);
+    added.push(await inviterProfile(invitee));
+  }
+  return added;
 }
 
 export function recordsFor(uid) {
