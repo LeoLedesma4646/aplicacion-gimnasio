@@ -2,6 +2,7 @@ import { EXERCISES, MUSCLES } from './catalog.mjs';
 import { currentLocale, t } from './i18n.mjs';
 import { formatDate } from './model.mjs';
 import { button, icon, routineMap, safe, tx } from './views.mjs';
+import { routineLabel } from './routine-names.mjs';
 
 // Categories a published routine can carry (up to four). "serie" marks official Serie routines.
 export const ROUTINE_TAGS = {
@@ -14,7 +15,10 @@ export const shareUrl = id => `${location.origin}${location.pathname}#rutina/${i
 
 const number = value => new Intl.NumberFormat(currentLocale()).format(value);
 const tagChips = tags => tags?.length ? `<div class="tag-row">${tags.filter(tag => ROUTINE_TAGS[tag]).map(tag => `<span class="tag">${tx(ROUTINE_TAGS[tag])}</span>`).join('')}</div>` : '';
-const author = item => `${tx('Por {name}', { name: item.ownerName })}${item.official ? ` <span class="badge-official">${icon('check')}${tx('Serie oficial')}</span>` : ''}`;
+// Official routines are signed by Serie and shown in each person's language.
+const author = item => item.official ? `<span class="badge-official">${icon('check')}${tx('Serie oficial')}</span>` : tx('Por {name}', { name: item.ownerName });
+const title = item => safe(item.official ? routineLabel(item.title) : item.title);
+const description = item => safe(item.official ? t(item.description) : item.description);
 const target = entry => `${entry.sets} × ${entry.min === entry.max ? entry.min : `${entry.min}–${entry.max}`}${EXERCISES[entry.exerciseId]?.timed ? ` ${t('s')}` : ''}`;
 
 function signInPanel(message) {
@@ -22,10 +26,10 @@ function signInPanel(message) {
 }
 
 function routineCard(item) {
-  return `<li class="community-card"><a href="#rutina/${safe(item.id)}" class="card-link">
-    <div class="card-top"><strong>${safe(item.title)}</strong><span class="small muted">${tx('{n} ejercicios', { n: item.entries.length })}</span></div>
+  return `<li class="community-card${item.official ? ' featured' : ''}"><a href="#rutina/${safe(item.id)}" class="card-link">
+    <div class="card-top"><strong>${title(item)}</strong><span class="small muted">${tx('{n} ejercicios', { n: item.entries.length })}</span></div>
     <p class="small muted">${author(item)}</p>
-    ${item.description ? `<p class="card-text">${safe(item.description)}</p>` : ''}
+    ${item.description ? `<p class="card-text">${description(item)}</p>` : ''}
     ${tagChips(item.tags)}
     <p class="small card-meta">${icon('plus')}${tx('{n} guardados', { n: number(item.saves ?? 0) })}</p></a></li>`;
 }
@@ -57,19 +61,32 @@ function personRow(person, community, uid) {
       ${button('Bloquear', 'block', { variant: 'subtle', attrs: `data-uid="${safe(person.uid)}"` })}</div>`}</li>`;
 }
 
+// Serie's featured routines first, then the community's, filtered by category.
+function routinesFeed(community, filters, status) {
+  const list = community.routines.filter(item => !community.blocked.has(item.owner))
+    .filter(item => !community.tag || (community.tag === 'serie' ? item.official : item.tags?.includes(community.tag)));
+  const featured = list.filter(item => item.official);
+  const others = list.filter(item => !item.official);
+  const section = (heading, items) => items.length ? `<h3 class="feed-heading">${tx(heading)}</h3><ul class="community-list">${items.map(routineCard).join('')}</ul>` : '';
+  return `<div class="chip-filters" role="group" aria-label="${tx('Filtrar rutinas')}">${filters.map(([id, label]) => `<button type="button" class="filter-chip" data-action="community-tag" data-tag="${id}" aria-pressed="${community.tag === id}">${tx(label)}</button>`).join('')}</div>
+    ${status || (list.length ? `${section('Destacadas de Serie', featured)}${section('De la comunidad', others)}` : `<p class="empty">${tx('Todavía no hay rutinas publicadas en esta categoría. Publica una desde Mis rutinas.')}</p>`)}`;
+}
+
 export function communityPage({ user, community }) {
   const head = `<div class="heading"><div><h1>${tx('Comunidad')}</h1><p>${tx('Rutinas de otras personas, entrenamientos de quienes sigues y tu perfil.')}</p></div>${user ? button('Invitar amigos', 'invite', { symbol: 'share' }) : ''}</div>`;
-  if (!user) return `${head}${signInPanel('Entra con Google para ver rutinas de la comunidad, seguir personas y dar fuerza.')}`;
+  // Without an account, anyone can browse the public routines; following and posting need sign-in.
+  if (!user) {
+    const status = community.loading ? `<p class="empty">${tx('Cargando…')}</p>` : community.error ? `<p class="form-error">${tx(community.error)}</p>` : '';
+    return `${head}${signInPanel('Entra con Google para guardar rutinas, seguir personas y dar fuerza.')}
+      <section class="panel community-panel">${routinesFeed(community, [['', 'Todas'], ['serie', 'Serie oficial'], ...Object.entries(ROUTINE_TAGS)], status)}</section>`;
+  }
   const tabs = [['rutinas', 'Rutinas'], ['siguiendo', 'Siguiendo'], ['personas', 'Personas']];
   const profileBanner = community.profile === null ? `<section class="panel community-banner"><div><h2>${tx('Crea tu perfil público')}</h2><p class="small muted">${tx('Lo necesitas para publicar rutinas y entrenamientos, y para que otros te sigan. Tus datos de entrenamiento siguen siendo privados.')}</p></div>${button('Crear perfil', 'profile-public', { symbol: 'user' })}</section>` : '';
   const status = community.loading ? `<p class="empty">${tx('Cargando…')}</p>` : community.error ? `<p class="form-error">${tx(community.error)}</p>` : '';
   let body = '';
   if (community.tab === 'rutinas') {
     const filters = [['', 'Todas'], ['serie', 'Serie oficial'], ...Object.entries(ROUTINE_TAGS)];
-    const list = community.routines.filter(item => !community.blocked.has(item.owner))
-      .filter(item => !community.tag || (community.tag === 'serie' ? item.official : item.tags?.includes(community.tag)));
-    body = `<div class="chip-filters" role="group" aria-label="${tx('Filtrar rutinas')}">${filters.map(([id, label]) => `<button type="button" class="filter-chip" data-action="community-tag" data-tag="${id}" aria-pressed="${community.tag === id}">${tx(label)}</button>`).join('')}</div>
-      ${status || (list.length ? `<ul class="community-list">${list.map(routineCard).join('')}</ul>` : `<p class="empty">${tx('Todavía no hay rutinas publicadas en esta categoría. Publica una desde Mis rutinas.')}</p>`)}`;
+    body = routinesFeed(community, filters, status);
   } else if (community.tab === 'siguiendo') {
     const posts = community.posts.filter(post => !community.blocked.has(post.owner));
     body = status || (posts.length ? `<ul class="community-list">${posts.map(post => postCard(post, community, user.uid)).join('')}</ul>`
@@ -90,9 +107,9 @@ export function sharedRoutinePage({ user, sharedView, model }) {
   const entries = item.entries.filter(entry => EXERCISES[entry.exerciseId]);
   const own = user?.uid === item.owner;
   const saved = model.routines.some(routine => routine.data.basedOn?.id === item.id);
-  return `<div class="heading"><div><h1>${safe(item.title)}</h1><p>${author(item)}</p></div></div>
+  return `<div class="heading"><div><h1>${title(item)}</h1><p>${author(item)}</p></div></div>
     <div class="dashboard shared-board"><section class="panel">
-      ${item.description ? `<p class="card-text">${safe(item.description)}</p>` : ''}${tagChips(item.tags)}
+      ${item.description ? `<p class="card-text">${description(item)}</p>` : ''}${tagChips(item.tags)}
       <p class="small card-meta">${icon('plus')}${tx('{n} guardados', { n: number(item.saves ?? 0) })} · ${tx(item.visibility === 'public' ? 'Pública' : 'Solo con enlace')}</p>
       <ol class="simple-list">${entries.map(entry => `<li class="row"><div><strong>${tx(EXERCISES[entry.exerciseId].name)}</strong>${entry.note ? `<p class="small muted">${safe(entry.note)}</p>` : ''}</div><span>${safe(target(entry))}</span></li>`).join('')}</ol>
       <div class="dialog-actions shared-actions">

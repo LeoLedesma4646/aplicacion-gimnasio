@@ -102,6 +102,17 @@ for (const [id, name, equipment, pattern, primary, secondary, step] of routineVa
 // The saved set's integer value represents seconds for timed variants.
 EXERCISES['weighted-plank'].timed = true;
 
-export const CARDIO = { run: 'Corrida', bike: 'Bicicleta', walk: 'Caminata', tennis: 'Tenis', swim: 'Natación', other: 'Otro deporte' };
+export const CARDIO = {
+  run: 'Corrida', bike: 'Bicicleta', walk: 'Caminata', swim: 'Natación', tennis: 'Tenis', football: 'Fútbol',
+  volleyball: 'Vóley', basketball: 'Básquet', padel: 'Pádel', hike: 'Senderismo', yoga: 'Yoga', other: 'Otro deporte',
+};
+
+// Realistic limits per activity: longest plausible distance in one session (km) and the fastest
+// plausible pace (minutes per km). They block typos like 5555555 km or a 30-second marathon.
+export const CARDIO_LIMITS = {
+  run: { km: 100, pace: 2.5 }, walk: { km: 60, pace: 5 }, hike: { km: 80, pace: 5 }, bike: { km: 400, pace: 0.75 },
+  swim: { km: 30, pace: 8 }, default: { km: 50, pace: 0 },
+};
+export const cardioLimit = mode => CARDIO_LIMITS[mode] ?? CARDIO_LIMITS.default;
 
 export const ATHLETIC = { strength: 'Fuerza', power: 'Potencia', conditioning: 'Acondicionamiento' };

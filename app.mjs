@@ -1,4 +1,4 @@
-import { ATHLETIC, CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES } from './catalog.mjs';
+import { ATHLETIC, CARDIO, EQUIPMENT, EXERCISES, GOALS, MUSCLES, cardioLimit } from './catalog.mjs';
 import { duplicateActivity, readActivityFile, stravaSummary } from './activities.mjs';
 import { currentLocale, LANGUAGES, setLanguage, t } from './i18n.mjs';
 import {
@@ -207,7 +207,8 @@ async function communityTask(task) {
 }
 
 function loadCommunity(force = false) {
-  if (!user || !firebase || community.loading || !force && community.loadedAt && Date.now() - community.loadedAt < 60000) return;
+  if (!firebase || community.loading || !force && community.loadedAt && Date.now() - community.loadedAt < 60000) return;
+  if (!user) return communityTask(async () => { community.routines = await firebase.publicRoutines(); community.loadedAt = Date.now(); });
   return communityTask(async () => {
     const [profile, follows, blocks, admin] = await Promise.all([firebase.getProfile(), firebase.following(), firebase.blocked(), firebase.isAdmin().catch(() => false)]);
     Object.assign(community, { profile, following: new Set(follows), blocked: new Set(blocks), admin });
@@ -310,7 +311,8 @@ async function publishRoutineForm(form, values) {
   }));
   if (!entries.length) return formError('La rutina necesita al menos un ejercicio.');
   const data = {
-    ownerName: community.profile.name, title: routineLabel(routine.data.title).slice(0, 100), description: String(values.get('description') ?? '').trim().slice(0, 300),
+    // The stored title stays in its original wording; Serie's own routines are translated when shown.
+    ownerName: community.profile.name, title: routine.data.title.slice(0, 100), description: String(values.get('description') ?? '').trim().slice(0, 300),
     tags, visibility: values.get('visibility') === 'link' ? 'link' : 'public', official: Boolean(community.admin && values.has('official')), entries,
   };
   try {
@@ -551,7 +553,7 @@ function profileFields(setup) {
   return `<div class="two-fields">
     <label class="field">${safe(t('Idioma'))}<select name="locale" dir="auto" aria-label="${safe(t('Idioma'))}">${Object.entries(LANGUAGES).map(([id, label]) => option(id, label, setup?.locale ?? 'es')).join('')}</select></label>
     <label class="field">${safe(t('Sexo para elegir el mapa muscular'))}<select name="sex" aria-label="${safe(t('Sexo para elegir el mapa muscular'))}">${option('skip', 'Prefiero omitir', setup?.sex ?? 'skip')}${option('male', 'Hombre', setup?.sex)}${option('female', 'Mujer', setup?.sex)}</select></label></div>
-    ${field('Altura (cm)', 'height', setup?.height ?? '', 'type="number" inputmode="decimal" min="30" max="300" step="any"')}`;
+    ${field('Altura (cm)', 'height', setup?.height ?? '', 'type="number" inputmode="decimal" min="100" max="230" step="0.1"')}`;
 }
 
 function readSetup(values, previous = {}, done = previous?.done ?? false) {
@@ -572,7 +574,7 @@ function editFrequent() {
 
 function editRunGoal() {
   const { profile } = context().model;
-  openDialog('Editar meta de corridas', `${field('Corridas objetivo por semana', 'run-goal', profile.setup?.runGoal ?? profile.onboarding?.runs ?? 0, 'type="number" inputmode="numeric" min="0" max="21" required')}
+  openDialog('Editar meta de corridas', `${field('Corridas objetivo por semana', 'run-goal', profile.setup?.runGoal ?? profile.onboarding?.runs ?? 0, 'type="number" inputmode="numeric" min="0" max="14" required')}
     <div class="dialog-actions">${submitButton()}</div>`, 'run-goal');
 }
 
@@ -637,12 +639,14 @@ function intro(step = introStep) {
     `<h3>${tx('¿Cómo es tu semana?')}</h3>
       <fieldset><legend>${tx('Días disponibles para el gimnasio')}</legend>${checks('days', choices, profile.days.map(String))}</fieldset>
       <fieldset><legend>${tx('Actividades que practicas')}</legend>${checks('sports', CARDIO, initial?.sports ?? [])}</fieldset>
-      <div class="two-fields"><label class="field">${tx('Corridas por semana')}<span class="stepper">${button('Quitar una', 'step', { variant: 'step', symbol: 'minus', iconOnly: true, attrs: 'data-delta="-1"' })}<input name="runs" type="number" inputmode="numeric" min="0" max="21" value="${initial?.runs ?? 0}" required>${button('Sumar una', 'step', { variant: 'step', symbol: 'plus', iconOnly: true, attrs: 'data-delta="1"' })}</span></label>
-      ${field('Km por corrida habitual', 'run-km', initial?.runKm ?? '', 'type="number" inputmode="decimal" min="0.01" max="1000" step="any"')}</div>`,
-    `<h3>${tx('Sobre ti')}</h3><p class="muted">${tx('Opcional. Sirve para el mapa muscular y para seguir tu peso.')}</p>
-      <label class="field">${tx('Sexo para elegir el mapa muscular')}<select name="sex">${option('skip', 'Prefiero omitir', setup?.sex ?? 'skip')}${option('male', 'Hombre', setup?.sex)}${option('female', 'Mujer', setup?.sex)}</select></label>
-      <div class="two-fields">${field('Altura (cm)', 'height', setup?.height ?? '', 'type="number" inputmode="decimal" min="30" max="300" step="any"')}
-      ${field('Peso corporal (kg)', 'initial-weight', '', 'type="number" inputmode="decimal" min="1" max="700" step="any"')}</div>`,
+      <div class="two-fields"><label class="field">${tx('Corridas por semana')}<span class="stepper">${button('Quitar una', 'step', { variant: 'step', symbol: 'minus', iconOnly: true, attrs: 'data-delta="-1"' })}<input name="runs" type="number" inputmode="numeric" min="0" max="14" step="1" value="${initial?.runs ?? 0}" required>${button('Sumar una', 'step', { variant: 'step', symbol: 'plus', iconOnly: true, attrs: 'data-delta="1"' })}</span></label>
+      ${field('Km por corrida habitual', 'run-km', initial?.runKm ?? '', `type="number" inputmode="decimal" min="0.5" max="${cardioLimit('run').km}" step="0.1"`)}</div>
+      <p class="small muted">${tx('Hasta 14 corridas por semana y {km} km por corrida.', { km: cardioLimit('run').km })}</p>`,
+    `<h3>${tx('Sobre ti')}</h3><p class="muted">${tx('Sirve para el mapa muscular y para seguir tu peso. Solo tú lo ves.')}</p>
+      <label class="field">${tx('Sexo para elegir el mapa muscular')}<select name="sex" required><option value="">${tx('Elige una opción')}</option>${option('male', 'Hombre', setup?.sex)}${option('female', 'Mujer', setup?.sex)}${option('skip', 'Prefiero omitir', setup?.sex)}</select></label>
+      <div class="two-fields">${field('Altura (cm)', 'height', setup?.height ?? '', 'type="number" inputmode="decimal" min="100" max="230" step="0.1" required')}
+      ${field('Peso corporal (kg)', 'initial-weight', '', 'type="number" inputmode="decimal" min="30" max="250" step="0.1" required')}</div>
+      <p class="small muted">${tx('Altura entre 100 y 230 cm. Peso entre 30 y 250 kg.')}</p>`,
     `<div class="ob-hero">${icon('flame')}<h3>${tx('Tu compromiso semanal')}</h3>
       <p>${tx('¿Cuántos días por semana te comprometes a moverte? Los demás son días de descanso y no rompen tu racha.')}</p></div>
       <div class="ob-goals">${[3, 4, 5, 6, 7].map(goal => `<label class="ob-goal"><input type="radio" name="streak" value="${goal}"${goal === streakGoal ? ' checked' : ''}><span><strong>${goal}</strong><small>${tx('días')}</small></span></label>`).join('')}</div>
@@ -652,17 +656,37 @@ function intro(step = introStep) {
   openDialog('Tu punto de partida', `<div class="ob-progress" role="progressbar" aria-valuemin="1" aria-valuemax="${INTRO_STEPS}" aria-valuenow="${introStep + 1}" aria-label="${tx('Paso {n} de {total}', { n: introStep + 1, total: INTRO_STEPS })}">${steps.map((_, index) => `<span${index <= introStep ? ' class="done"' : ''}></span>`).join('')}</div>
     ${steps.map((markup, index) => `<section class="ob-step" data-step="${index}"${index === introStep ? '' : ' hidden'}>${markup}</section>`).join('')}
     <div class="dialog-actions ob-actions">${introStep ? button('Atrás', 'ob-back', { variant: 'outline' }) : button('Saltar por ahora', 'dialog-close', { variant: 'subtle' })}
-      ${last ? submitButton('Empezar') : `<button class="btn" type="submit">${tx(introStep ? 'Siguiente' : 'Comenzar')}${icon('chevron')}</button>`}</div>`, 'intro');
+      ${last ? submitButton('Empezar') : `<button class="btn" type="submit">${tx(introStep ? 'Siguiente' : 'Comenzar')}${icon('chevron')}</button>`}</div>`, 'intro', 'novalidate');
   dialog.classList.add('onboarding-dialog');
   dialog.addEventListener('close', () => dialog.classList.remove('onboarding-dialog'), { once: true });
   dialog.querySelector(`.ob-step[data-step="${introStep}"] input, .ob-step[data-step="${introStep}"] select`)?.focus({ preventScroll: true });
+}
+
+// Each step must be complete and within limits before moving on. The form uses novalidate because
+// the hidden steps also have required fields; the visible step is checked here instead.
+function validIntroStep(form, step) {
+  const section = form.querySelector(`.ob-step[data-step="${step}"]`);
+  if (!section) return true;
+  if (step === 2 && !form.querySelector('input[name="days"]:checked')) { formError('Selecciona al menos un día habitual de gimnasio.'); return false; }
+  const runs = form.querySelector('input[name="runs"]');
+  const km = form.querySelector('input[name="run-km"]');
+  if (km) km.required = Number(runs?.value) > 0;
+  const invalid = [...section.querySelectorAll('input, select, textarea')].find(field => !field.checkValidity());
+  if (invalid) {
+    formError(invalid.name === 'run-km' && invalid.validity.valueMissing ? 'Indica cuántos km corres en una salida habitual.' : 'Revisa los campos marcados para continuar.');
+    invalid.reportValidity();
+    invalid.focus();
+    return false;
+  }
+  formError('');
+  return true;
 }
 
 // Moves between steps without losing what was typed: the form stays, only "hidden" changes.
 function introGo(delta) {
   const form = dialog.querySelector('form[data-form="intro"]');
   if (!form) return;
-  if (delta > 0 && introStep === 2 && !form.querySelector('input[name="days"]:checked')) return formError('Selecciona al menos un día habitual de gimnasio.');
+  if (delta > 0 && !validIntroStep(form, introStep)) return;
   formError('');
   introStep = Math.max(0, Math.min(INTRO_STEPS - 1, introStep + delta));
   for (const section of form.querySelectorAll('.ob-step')) section.hidden = Number(section.dataset.step) !== introStep;
@@ -840,9 +864,9 @@ function logCardio(mode, minutes, imported, editing) {
   const activity = editing?.data ?? imported;
   const seconds = Math.round(Number(minutes || 20) * 60);
   const attrs = imported ? `data-started="${imported.startedAt}" data-source="${imported.source}" data-external-id="${imported.externalId}"` : editing ? `data-id="${editing.id}"` : '';
-  openDialog(editing ? 'Editar actividad' : imported ? 'Revisar actividad importada' : 'Registrar actividad', `<label class="field">${tx('Actividad')}<select name="mode" aria-label="${tx('Actividad')}">${cardioOptions(mode || model.profile.cardio)}</select></label><div class="two-fields">
+  openDialog(editing ? 'Editar actividad' : imported ? 'Revisar actividad importada' : 'Registrar actividad', `<label class="field">${tx('Actividad')}<select name="mode" aria-label="${tx('Actividad')}">${cardioOptions(mode || model.profile.cardio, [...(model.profile.onboarding?.sports ?? []), model.profile.cardio])}</select></label><div class="two-fields">
     ${field('Fecha', 'date', activity?.date ?? today, `type="date" max="${today}" required`)}
-    ${field('Distancia (km)', 'distance', activity?.distance ?? '', 'type="number" inputmode="decimal" min="0.01" max="1000" step="any"')}
+    ${field('Distancia (km)', 'distance', activity?.distance ?? '', `type="number" inputmode="decimal" min="0.01" max="${cardioLimit(mode || model.profile.cardio).km}" step="any"`)}
     ${field('Minutos', 'minutes', Math.floor(seconds / 60), 'type="number" inputmode="numeric" min="0" max="600" required')}
     ${field('Segundos', 'seconds', seconds % 60, 'type="number" inputmode="numeric" min="0" max="59" required')}</div>
     ${effortField(activity?.effort)}
@@ -852,7 +876,7 @@ function logCardio(mode, minutes, imported, editing) {
 
 function logRun() {
   const { today } = context();
-  openDialog('Registrar corrida', `${field('Distancia (km)', 'distance', '', 'type="number" inputmode="decimal" min="0.01" max="1000" step="any" required')}
+  openDialog('Registrar corrida', `${field('Distancia (km)', 'distance', '', `type="number" inputmode="decimal" min="0.01" max="${cardioLimit('run').km}" step="any" required`)}
     <div class="two-fields">${field('Minutos', 'minutes', '', 'type="number" inputmode="numeric" min="0" max="600" required')}
     ${field('Segundos', 'seconds', 0, 'type="number" inputmode="numeric" min="0" max="59" required')}</div>
     ${field('Fecha', 'date', today, `type="date" max="${today}" required`)}
@@ -1525,6 +1549,10 @@ function submitDialog(form, values, view) {
     const data = { ...(record ? {} : store.records[id]?.data), date };
     const keys = Object.keys(MEASUREMENTS);
     if (!record && keys.every(key => values.get(key) === '')) return 'Ingresa al menos una medida.';
+    for (const [key, [label, min, max]] of Object.entries(MEASUREMENTS)) {
+      const value = values.get(key);
+      if (value !== '' && value != null && !(Number(value) >= min && Number(value) <= max)) return t('{label}: ingresa un valor entre {min} y {max}.', { label: t(label), min, max });
+    }
     for (const key of keys) if (values.get(key) !== '') data[key] = Number(values.get(key));
     data.deleted = keys.every(key => data[key] == null);
     store.save([{ id, type: 'measurement', data }]);
@@ -1631,6 +1659,11 @@ function submitDialog(form, values, view) {
     const date = values.get('date');
     const elapsed = Number(values.get('minutes')) * 60 + Number(values.get('seconds'));
     if (elapsed < 1 || elapsed > 36000) return 'Ingresa una duración de entre 1 segundo y 600 minutos.';
+    if (!Object.hasOwn(CARDIO, mode)) return 'Elige una actividad de la lista.';
+    const km = Number(values.get('distance')) || 0;
+    const limit = cardioLimit(mode);
+    if (km > limit.km) return t('La distancia máxima para esta actividad es {km} km.', { km: limit.km });
+    if (km > 0 && limit.pace && elapsed / 60 / km < limit.pace) return 'Revisa la distancia y el tiempo: ese ritmo no es posible.';
     const preserveStart = record?.data.date === date ? record.data.startedAt : 0;
     const startedAt = Number(form.dataset.started) || preserveStart || (date === today ? Date.now() : new Date(`${date}T12:00:00`).getTime());
     const data = {
@@ -1687,6 +1720,11 @@ document.addEventListener('submit', event => {
   if (form.dataset.form === 'usage-settings') { void saveUsageSettings(form, values.has('consent')); return; }
   if (form.dataset.form === 'garmin-key') { void saveGarminKey(form, values.get('key')); return; }
   if (form.dataset.form === 'intro' && introStep < INTRO_STEPS - 1) { introGo(1); return; }
+  if (form.dataset.form === 'intro') {
+    // Final check of every step: jump back to the first one with a problem.
+    const broken = Array.from({ length: INTRO_STEPS }, (_, step) => step).find(step => !validIntroStep(form, step) && (introGo(step - introStep), true));
+    if (broken !== undefined) { validIntroStep(form, broken); return; }
+  }
   if (form.dataset.form === 'public-profile') { void savePublicProfile(form, values); return; }
   if (form.dataset.form === 'publish-routine') { void publishRoutineForm(form, values); return; }
   if (form.dataset.form === 'report') { void sendReport(form, values); return; }
@@ -1704,6 +1742,11 @@ document.addEventListener('submit', event => {
 });
 
 document.addEventListener('change', event => {
+  // The distance limit follows the activity chosen in the cardio form.
+  if (event.target.name === 'mode' && event.target.closest('#dialog')) {
+    const distance = event.target.form?.querySelector('[name="distance"]');
+    if (distance) distance.max = String(cardioLimit(event.target.value).km);
+  }
   if (event.target.name === 'locale' && event.target.closest('#dialog')) {
     const previous = new FormData(event.target.form);
     const selected = previous.get('locale');

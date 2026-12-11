@@ -259,13 +259,13 @@ function quickLog({ model, session, today, quickId, quickDraft, quickAll }) {
 }
 
 export const MEASUREMENTS = {
-  weight: ['Peso corporal (kg)', 1, 700],
-  waist: ['Cintura (cm)', 1, 400],
-  hip: ['Cadera (cm)', 1, 400],
-  chest: ['Pecho (cm)', 1, 400],
-  arm: ['Brazo (cm)', 1, 400],
-  thigh: ['Muslo (cm)', 1, 400],
-  bodyFat: ['Grasa corporal (%)', 0.1, 99.9],
+  weight: ['Peso corporal (kg)', 30, 250],
+  waist: ['Cintura (cm)', 40, 200],
+  hip: ['Cadera (cm)', 50, 200],
+  chest: ['Pecho (cm)', 50, 200],
+  arm: ['Brazo (cm)', 15, 70],
+  thigh: ['Muslo (cm)', 25, 100],
+  bodyFat: ['Grasa corporal (%)', 3, 60],
 };
 
 const formatNumber = value => new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 }).format(value);
@@ -765,4 +765,10 @@ export function exerciseChoices(values = [], buttonMode = false) {
   }).join('')}</div>`;
 }
 
-export function cardioOptions(value) { return Object.entries(CARDIO).map(([key, label]) => option(key, label, value)).join(''); }
+// The user's own sports (from the welcome survey and plan) come first, then the rest.
+export function cardioOptions(value, favorites = []) {
+  const mine = [...new Set(favorites)].filter(key => CARDIO[key]);
+  const rest = Object.keys(CARDIO).filter(key => !mine.includes(key));
+  const options = keys => keys.map(key => option(key, CARDIO[key], value)).join('');
+  return mine.length ? `<optgroup label="${tx('Tus deportes')}">${options(mine)}</optgroup><optgroup label="${tx('Más deportes')}">${options(rest)}</optgroup>` : options(rest);
+}
