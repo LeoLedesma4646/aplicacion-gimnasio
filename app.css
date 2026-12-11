@@ -137,6 +137,11 @@ button.calendar-day:hover, button.calendar-day[aria-pressed="true"] { background
 .trend-card > span { grid-column: 1; }
 .trend-card > svg { grid-column: 2; grid-row: 1 / span 2; }
 .trend-values { max-height: 16rem; overflow: auto; }
+/* Main exercises: last section of Mi progreso, short box that scrolls inside. */
+.trends-panel { margin-top: 17px; }
+.trend-scroll { max-height: min(20rem, 55vh); overflow-y: auto; padding-inline-end: 6px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--accent-line) transparent; }
+.trend-scroll::-webkit-scrollbar { width: 8px; }
+.trend-scroll::-webkit-scrollbar-thumb { background: var(--accent-line); border-radius: 4px; }
 .usage-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; margin: 0; }
 .usage-kpis > div { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .usage-kpis dt { color: var(--muted); font-size: .84rem; }

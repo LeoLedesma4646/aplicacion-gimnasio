@@ -443,10 +443,6 @@ export function progressPage(view) {
     <section class="panel progress-run"><div class="panel-head"><div><h2>${tx('Carrera')}</h2><p class="small muted">${formatNumber(periods.week.km)} km · ${tx('Esta semana')}</p></div>
       ${button('Registrar corrida', 'run', { symbol: 'plus' })}</div>
       <div class="actions">${button('Editar meta de corridas', 'run-goal', { variant: 'outline', symbol: 'tune' })}${button('Sincronizar con Garmin', 'garmin', { variant: 'outline', symbol: 'sync' })}</div></section>
-    <section class="panel trends-panel"><div class="panel-head"><h2>${tx('Ejercicios principales')}</h2></div>
-      ${trends.length ? `<div class="trend-grid">${trends.map(item => `<button type="button" class="trend-card" data-action="exercise-trend" data-id="${item.id}">
-        <strong>${tx(EXERCISES[item.id].name)}</strong><span class="small muted">${item.count ? count(item.count, 'sesión', 'sesiones') : tx('Sin series de trabajo registradas')}</span>${icon('chevron')}</button>`).join('')}</div>`
-        : `<p class="empty">${tx('Agrega ejercicios a una rutina o registra una serie para ver su progreso.')}</p>`}</section>
     <section class="panel exercise-weight-progress" aria-labelledby="exercise-weight-title">
       <div class="panel-head"><h2 id="exercise-weight-title">${tx('Evolución de carga')}</h2></div>
       ${selected ? `<label class="field">${tx('Ejercicio registrado')}<select id="progress-exercise">${recorded.map(item => option(item.id, EXERCISES[item.id].name, selected.id)).join('')}</select></label>
@@ -463,7 +459,11 @@ export function progressPage(view) {
         <strong>${safe(formatDate(data.date, { year: 'numeric', day: 'numeric', month: 'short' }))}</strong>${button('Editar medidas', 'measure', { variant: 'outline', symbol: 'pencil', iconOnly: true, attrs: `data-id="${id}"` })}</div>
         <dl>${Object.entries(MEASUREMENTS).filter(([key]) => data[key] != null).map(([key, [label]]) => `<div><dt>${safe(t(label))}</dt><dd>${formatNumber(data[key])}</dd></div>`).join('')}</dl>
       </li>`).join('')}</ul></div>` : `<p class="empty">${safe(t('Todas las medidas son opcionales.'))}</p>`}</section>
-    </div>${calendarPanel(model, today, calendarOffset, calendarDate)}`;
+    </div>${calendarPanel(model, today, calendarOffset, calendarDate)}
+    <section class="panel trends-panel"><div class="panel-head"><div><h2>${tx('Ejercicios principales')}</h2>${trends.length ? `<p class="small muted">${tx('{n} ejercicios', { n: trends.length })}</p>` : ''}</div></div>
+      ${trends.length ? `<div class="trend-scroll" tabindex="0" aria-label="${tx('Ejercicios principales')}"><div class="trend-grid">${trends.map(item => `<button type="button" class="trend-card" data-action="exercise-trend" data-id="${item.id}">
+        <strong>${tx(EXERCISES[item.id].name)}</strong><span class="small muted">${item.count ? count(item.count, 'sesión', 'sesiones') : tx('Sin series de trabajo registradas')}</span>${icon('chevron')}</button>`).join('')}</div></div>`
+        : `<p class="empty">${tx('Agrega ejercicios a una rutina o registra una serie para ver su progreso.')}</p>`}</section>`;
 }
 
 export function todayPage(context) {
