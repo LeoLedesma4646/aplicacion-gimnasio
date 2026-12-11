@@ -152,7 +152,7 @@ export function communityPage({ user, community }) {
       ${requestsPanel(community)}
       <form class="community-search" data-form="community-search"><label class="field">${tx('Buscar por nombre')}<input name="q" type="search" value="${safe(community.search)}" autocomplete="off" placeholder="${tx('Nombre de la persona')}"></label>${button('Buscar', 'community-search-submit', { symbol: 'search' })}</form>
       ${community.search ? '' : `<h3 class="feed-heading">${tx('Personas en Serie')}</h3>`}
-      ${status || (people.length ? `<ul class="people-list">${people.map(person => personRow(person, community, user.uid)).join('')}</ul>` : `<p class="empty">${tx('No encontramos personas con ese nombre.')}</p>`)}`;
+      ${status || (people.length ? `<ul class="people-list">${people.map(person => personRow(person, community, user.uid)).join('')}</ul>` : `<div class="empty"><p>${tx('No encontramos personas con ese nombre.')}</p><p class="small muted">${tx('Solo aparecen quienes crearon su perfil en Comunidad. Envíale tu invitación para seguirse.')}</p>${button('Invitar amigos', 'invite', { variant: 'soft', symbol: 'share' })}</div>`)}`;
   }
   return `${head}${profileBanner}<div class="segmented community-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-action="community-tab" data-tab="${id}" aria-selected="${community.tab === id}">${tx(label)}</button>`).join('')}</div>
     <section class="panel community-panel">${body}</section>`;

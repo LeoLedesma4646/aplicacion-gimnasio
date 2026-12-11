@@ -213,13 +213,22 @@ export async function saveProfile({ name, bio, sports, private: locked = false }
   await setDoc(ref, existing.exists() ? { ...data, createdAt: existing.data().createdAt } : { ...data, createdAt: serverTimestamp() });
 }
 
+// Finds people whose name starts with the text, or has a word that starts with it, ignoring accents
+// ("lang" finds "Sun Lang"). Firestore only searches prefixes, so recent profiles are also filtered here.
+const fold = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
 export async function searchProfiles(text) {
   const needle = text.trim().toLocaleLowerCase();
   const base = collection(db, 'profiles');
-  const found = await getDocsFromServer(needle
-    ? query(base, where('nameLower', '>=', needle), where('nameLower', '<=', `${needle}`), limit(20))
-    : query(base, orderBy('updatedAt', 'desc'), limit(20)));
-  return found.docs.map(plain);
+  if (!needle) return (await getDocsFromServer(query(base, orderBy('updatedAt', 'desc'), limit(20)))).docs.map(plain);
+  const [prefix, recent] = await Promise.all([
+    getDocsFromServer(query(base, where('nameLower', '>=', needle), where('nameLower', '<=', `${needle}\uf8ff`), limit(20))),
+    getDocsFromServer(query(base, orderBy('updatedAt', 'desc'), limit(300))),
+  ]);
+  const wanted = fold(needle);
+  const words = name => fold(name ?? '').split(/[\s.\-_]+/);
+  const matches = profile => fold(profile.name ?? '').startsWith(wanted) || words(profile.name).some(word => word.startsWith(wanted));
+  const found = new Map([...prefix.docs.map(plain), ...recent.docs.map(plain).filter(matches)].map(profile => [profile.uid, profile]));
+  return [...found.values()].slice(0, 30);
 }
 
 export async function following() {
